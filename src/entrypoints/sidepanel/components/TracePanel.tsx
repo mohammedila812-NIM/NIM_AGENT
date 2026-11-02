@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { Activity, Undo2, Save, Terminal, ChevronDown, ChevronRight, Check, FileCode } from 'lucide-react';
+import { Activity, Undo2, Save, Terminal, ChevronDown, ChevronRight, Check, FileCode, Shield, X, Globe } from 'lucide-react';
+import { extractMacroDomains } from '../../../lib/agent/macro-executor';
+import { isTabIncognito } from '../../../lib/security/incognito';
 import { saveMacro } from '../../../lib/storage/tasks';
 import { exportWorkflowToVFS } from '../../../lib/export/playwright-generator';
 
@@ -30,6 +32,9 @@ export const TracePanel: React.FC<TracePanelProps> = ({
   const [macroName, setMacroName] = useState('');
   const [savedMacro, setSavedMacro] = useState(false);
   const [exportedPlaywright, setExportedPlaywright] = useState(false);
+  const [showReviewModal, setShowReviewModal] = useState(false);
+  const [reviewDomains, setReviewDomains] = useState<string[]>([]);
+  const [macroError, setMacroError] = useState<string | null>(null);
 
   const toggleStep = (stepNum: number) => {
     setExpandedSteps((prev) => ({ ...prev, [stepNum]: !prev[stepNum] }));
@@ -57,30 +62,148 @@ export const TracePanel: React.FC<TracePanelProps> = ({
     setTimeout(() => setExportedPlaywright(false), 2500);
   };
 
-  const handleSaveAsMacro = async () => {
+  const handleOpenReview = async () => {
     if (!macroName.trim() || traceSteps.length === 0) return;
-    await saveMacro({
-      macroId: crypto.randomUUID(),
-      name: macroName.trim(),
-      instruction,
-      actionSequence: traceSteps
+    if (await isTabIncognito()) {
+      setMacroError('Macros cannot be saved in Incognito mode.');
+      setTimeout(() => setMacroError(null), 3000);
+      return;
+    }
+
+    const actions = traceSteps
+      .filter((s) => s.toolName)
+      .map((s) => ({
+        tool: s.toolName!,
+        args: s.toolArgs,
+        targetLabel: (s.toolArgs?.target as string) || (s.reasoning ? s.reasoning.slice(0, 100) : undefined),
+        reasoning: s.reasoning,
+      }));
+
+    let currentDomain: string | undefined;
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab?.url) currentDomain = new URL(tab.url).hostname;
+    } catch {
+      // ignore
+    }
+
+    const domains = extractMacroDomains(actions, currentDomain);
+    setReviewDomains(domains);
+    setShowReviewModal(true);
+  };
+
+  const handleConfirmSave = async () => {
+    try {
+      const actions = traceSteps
         .filter((s) => s.toolName)
         .map((s) => ({
           tool: s.toolName!,
           args: s.toolArgs,
           targetLabel: (s.toolArgs?.target as string) || (s.reasoning ? s.reasoning.slice(0, 100) : undefined),
           reasoning: s.reasoning,
-        })),
-      createdAt: Date.now(),
-      runCount: 0,
-    });
-    setSavedMacro(true);
-    setMacroName('');
-    setTimeout(() => setSavedMacro(false), 2000);
+        }));
+
+      await saveMacro({
+        macroId: crypto.randomUUID(),
+        name: macroName.trim(),
+        instruction,
+        actionSequence: actions,
+        allowedDomains: reviewDomains,
+        createdAt: Date.now(),
+        runCount: 0,
+      });
+
+      setShowReviewModal(false);
+      setSavedMacro(true);
+      setMacroName('');
+      setTimeout(() => setSavedMacro(false), 2000);
+    } catch (err) {
+      setMacroError(err instanceof Error ? err.message : String(err));
+      setTimeout(() => setMacroError(null), 3000);
+    }
   };
 
   return (
     <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-900 text-slate-100">
+      {macroError && (
+        <div className="bg-rose-950/90 border border-rose-700/80 rounded-xl p-3 text-xs text-rose-300">
+          {macroError}
+        </div>
+      )}
+
+      {/* Macro Review Modal */}
+      {showReviewModal && (
+        <div className="bg-slate-950/95 border-2 border-brand-500/70 rounded-xl p-3.5 space-y-3 shadow-2xl">
+          <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+            <div className="flex items-center gap-2">
+              <Shield className="w-4 h-4 text-brand-400" />
+              <h3 className="font-semibold text-xs text-slate-100">Review Macro Before Saving</h3>
+            </div>
+            <button
+              onClick={() => setShowReviewModal(false)}
+              className="text-slate-400 hover:text-slate-200"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="space-y-1.5 text-xs text-slate-300">
+            <div className="flex items-center gap-1.5">
+              <span className="text-slate-400 font-medium">Name:</span>
+              <span className="text-slate-100 font-semibold">{macroName}</span>
+            </div>
+            <div>
+              <span className="text-slate-400 font-medium flex items-center gap-1">
+                <Globe className="w-3 h-3 text-sky-400" />
+                <span>Allowed Domains ({reviewDomains.length}):</span>
+              </span>
+              <div className="flex flex-wrap gap-1 mt-1">
+                {reviewDomains.length > 0 ? (
+                  reviewDomains.map((d) => (
+                    <span key={d} className="px-1.5 py-0.5 bg-slate-800 border border-slate-700 text-[10px] text-sky-300 rounded font-mono">
+                      {d}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-[10px] text-slate-500 italic">No specific domains bound</span>
+                )}
+              </div>
+            </div>
+
+            <div className="pt-1">
+              <span className="text-slate-400 font-medium">Step Sequence ({traceSteps.filter((s) => s.toolName).length} steps):</span>
+              <div className="max-h-36 overflow-y-auto mt-1 space-y-1 pr-1 font-mono text-[10px]">
+                {traceSteps
+                  .filter((s) => s.toolName)
+                  .map((s, idx) => (
+                    <div key={idx} className="bg-slate-900 border border-slate-800 p-1.5 rounded flex items-center justify-between">
+                      <span className="text-brand-300">{idx + 1}. {s.toolName}</span>
+                      <span className="text-slate-400 truncate max-w-[150px]">
+                        {(s.toolArgs?.target as string) || (s.toolArgs?.url as string) || s.reasoning?.slice(0, 30)}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-800">
+            <button
+              onClick={() => setShowReviewModal(false)}
+              className="px-2.5 py-1 text-xs text-slate-400 hover:text-slate-200"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleConfirmSave}
+              className="px-3 py-1 bg-brand-600 hover:bg-brand-500 text-white font-medium rounded-lg text-xs flex items-center gap-1.5 shadow"
+            >
+              <Check className="w-3.5 h-3.5" />
+              Confirm & Save Macro
+            </button>
+          </div>
+        </div>
+      )}
       {/* Header & Save as Macro */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 text-sm font-semibold text-brand-400">
@@ -95,16 +218,16 @@ export const TracePanel: React.FC<TracePanelProps> = ({
             type="text"
             value={macroName}
             onChange={(e) => setMacroName(e.target.value)}
-            placeholder="Save this run as reusable Macro name..."
+            placeholder="Macro name to review & save..."
             className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
           />
           <button
-            onClick={handleSaveAsMacro}
+            onClick={handleOpenReview}
             disabled={!macroName.trim()}
             className="px-3 py-1 bg-brand-600 hover:bg-brand-500 disabled:opacity-40 text-white rounded-lg text-xs flex items-center gap-1 transition"
           >
             {savedMacro ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
-            {savedMacro ? 'Saved' : 'Save Macro'}
+            {savedMacro ? 'Saved' : 'Review & Save'}
           </button>
           <button
             onClick={handleExportPlaywright}

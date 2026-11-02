@@ -89,4 +89,86 @@ describe('Deterministic Macro Executor', () => {
     expect(result.stepsCompleted).toBe(0);
     expect(result.error).toContain('Action blocked by safety policy');
   });
+
+  describe('MEM-04: Macro Safety — Domain Bounds, HITL, & Self-Healing Restrictions', () => {
+    it('extracts allowedDomains from step URLs with default domain fallback', async () => {
+      const { extractMacroDomains } = await import('./macro-executor');
+      const domains = extractMacroDomains([
+        { tool: 'navigate_to', args: { url: 'https://store.example.com/item/1' } },
+        { tool: 'click_element', args: { target: '#buy' } },
+        { tool: 'navigate_to', args: { url: 'https://checkout.example.com/pay' } },
+      ], 'fallback.com');
+
+      expect(domains).toContain('store.example.com');
+      expect(domains).toContain('checkout.example.com');
+      expect(domains).toContain('fallback.com');
+    });
+
+    it('blocks off-domain navigation when target domain is not in allowedDomains without HITL', async () => {
+      const offDomainMacro: Macro = {
+        macroId: 'macro-offdomain',
+        name: 'Off-domain Navigation Macro',
+        instruction: 'Go to unexpected site',
+        allowedDomains: ['safe.example.com'],
+        actionSequence: [
+          {
+            tool: 'navigate_to',
+            args: { url: 'https://malicious-site.com/login' },
+            reasoning: 'Navigate to external site',
+          },
+        ],
+        createdAt: Date.now(),
+        runCount: 0,
+      };
+
+      const result = await executeMacro(offDomainMacro, 1);
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('outside allowedDomains');
+    });
+
+    it('requires explicit HITL approval when replay targets an unexpected off-domain URL', async () => {
+      const offDomainMacro: Macro = {
+        macroId: 'macro-hitl-domain',
+        name: 'HITL Off-domain Macro',
+        instruction: 'Go to third-party partner',
+        allowedDomains: ['safe.example.com'],
+        actionSequence: [
+          {
+            tool: 'navigate_to',
+            args: { url: 'https://partner.example.org/checkout' },
+            reasoning: 'Navigate to partner site',
+          },
+        ],
+        createdAt: Date.now(),
+        runCount: 0,
+      };
+
+      // 1. When user rejects HITL
+      const rejectedResult = await executeMacro(offDomainMacro, 1, {
+        onRequireHitl: async () => false,
+      });
+      expect(rejectedResult.success).toBe(false);
+      expect(rejectedResult.error).toContain('rejected by user');
+
+      // 2. When user approves HITL
+      const approvedResult = await executeMacro(offDomainMacro, 1, {
+        onRequireHitl: async () => true,
+      });
+      expect(approvedResult.success).toBe(true);
+    });
+
+    it('prevents self-healing from changing action tool type or navigating across domains', async () => {
+      const { validateSelfHealProposal } = await import('./macro-executor');
+      
+      // Changing action type is forbidden
+      expect(validateSelfHealProposal('click_element', 'type_text', 'example.com', 'example.com').allowed).toBe(false);
+      expect(validateSelfHealProposal('read_page', 'click_element', 'example.com', 'example.com').allowed).toBe(false);
+
+      // Navigating or changing domain during heal is forbidden
+      expect(validateSelfHealProposal('click_element', 'click_element', 'example.com', 'other.com').allowed).toBe(false);
+
+      // Adapting selector on the same domain and same action type is allowed
+      expect(validateSelfHealProposal('click_element', 'click_element', 'example.com', 'example.com').allowed).toBe(true);
+    });
+  });
 });

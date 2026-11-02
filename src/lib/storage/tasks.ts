@@ -23,6 +23,7 @@ export interface Macro {
   name: string;
   instruction: string;
   actionSequence: MacroAction[];
+  allowedDomains?: string[];
   createdAt: number;
   runCount: number;
 }

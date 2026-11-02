@@ -29,6 +29,74 @@ export interface MacroExecutionResult {
 export interface MacroExecutionCallbacks {
   onStepStart?: (stepNumber: number, total: number, action: MacroAction) => void;
   onStepComplete?: (stepNumber: number, total: number, result: MacroStepResult) => void;
+  onRequireHitl?: (prompt: string) => Promise<boolean>;
+}
+
+/**
+ * Extracts distinct allowed hostname domains from a sequence of macro actions.
+ * Falls back to defaultDomain (e.g. active tab hostname) if provided.
+ */
+export function extractMacroDomains(actionSequence: MacroAction[], defaultDomain?: string): string[] {
+  const domains = new Set<string>();
+
+  for (const action of actionSequence) {
+    const rawUrl = (action.args?.url as string) || (action.args?.target as string) || '';
+    if (typeof rawUrl === 'string' && (rawUrl.startsWith('http://') || rawUrl.startsWith('https://'))) {
+      try {
+        const u = new URL(rawUrl);
+        if (u.hostname) domains.add(u.hostname.toLowerCase());
+      } catch {
+        // ignore malformed URLs
+      }
+    }
+  }
+
+  if (defaultDomain) {
+    let clean = defaultDomain.trim().toLowerCase();
+    try {
+      if (clean.includes('://')) {
+        clean = new URL(clean).hostname;
+      }
+    } catch {
+      // ignore
+    }
+    if (clean) domains.add(clean);
+  }
+
+  return Array.from(domains);
+}
+
+/**
+ * Validates whether a self-healing action proposal is safe.
+ * Self-healing can adapt element selectors on the SAME domain, but MUST NOT:
+ * 1. Change the action tool type (e.g. read to click/type/submit)
+ * 2. Cross to a different hostname domain
+ */
+export function validateSelfHealProposal(
+  originalTool: string,
+  proposedTool: string,
+  originalDomain?: string,
+  targetDomain?: string,
+): { allowed: boolean; reason?: string } {
+  if (originalTool !== proposedTool) {
+    return {
+      allowed: false,
+      reason: `Self-healing cannot change action tool type from "${originalTool}" to "${proposedTool}".`,
+    };
+  }
+
+  if (originalDomain && targetDomain) {
+    const orig = originalDomain.toLowerCase().replace(/^www\./, '');
+    const tgt = targetDomain.toLowerCase().replace(/^www\./, '');
+    if (orig !== tgt) {
+      return {
+        allowed: false,
+        reason: `Self-healing cannot navigate or interact across domains ("${orig}" -> "${tgt}").`,
+      };
+    }
+  }
+
+  return { allowed: true };
 }
 
 /**
@@ -238,6 +306,89 @@ export async function executeMacro(
       action.reasoning || '',
     ].filter(Boolean).join(' ');
 
+        // 0. Domain Allowlist Check
+    const allowed = macro.allowedDomains && macro.allowedDomains.length > 0 ? macro.allowedDomains : null;
+    let stepTargetDomain: string | null = null;
+
+    if (action.tool === 'navigate_to') {
+      const navUrl = (action.args?.url as string) || '';
+      try {
+        if (navUrl.startsWith('http://') || navUrl.startsWith('https://')) {
+          stepTargetDomain = new URL(navUrl).hostname.toLowerCase();
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    if (allowed && stepTargetDomain && !allowed.includes(stepTargetDomain)) {
+      if (!callbacks?.onRequireHitl) {
+        const errorMsg = `Action blocked: Navigation to "${stepTargetDomain}" is outside allowedDomains [${allowed.join(', ')}] and requires HITL confirmation.`;
+        const stepRes: MacroStepResult = {
+          stepNumber,
+          tool: action.tool,
+          success: false,
+          healed: false,
+          error: errorMsg,
+        };
+        stepResults.push(stepRes);
+        callbacks?.onStepComplete?.(stepNumber, macro.actionSequence.length, stepRes);
+        await appendSecurityEvent({
+          type: 'macro_executed',
+          macroId: macro.macroId,
+          macroName: macro.name,
+          stepCount: stepsCompleted,
+          success: false,
+          error: errorMsg,
+        });
+        return {
+          macroId: macro.macroId,
+          name: macro.name,
+          success: false,
+          stepsCompleted,
+          totalSteps: macro.actionSequence.length,
+          stepResults,
+          tokensUsed: totalTokens,
+          error: errorMsg,
+        };
+      }
+
+      const approved = await callbacks.onRequireHitl(
+        `Macro replay wants to navigate to "${stepTargetDomain}", which is outside allowedDomains [${allowed.join(', ')}]. Do you want to permit this?`
+      );
+
+      if (!approved) {
+        const errorMsg = `Action blocked: Off-domain navigation to "${stepTargetDomain}" was rejected by user.`;
+        const stepRes: MacroStepResult = {
+          stepNumber,
+          tool: action.tool,
+          success: false,
+          healed: false,
+          error: errorMsg,
+        };
+        stepResults.push(stepRes);
+        callbacks?.onStepComplete?.(stepNumber, macro.actionSequence.length, stepRes);
+        await appendSecurityEvent({
+          type: 'macro_executed',
+          macroId: macro.macroId,
+          macroName: macro.name,
+          stepCount: stepsCompleted,
+          success: false,
+          error: errorMsg,
+        });
+        return {
+          macroId: macro.macroId,
+          name: macro.name,
+          success: false,
+          stepsCompleted,
+          totalSteps: macro.actionSequence.length,
+          stepResults,
+          tokensUsed: totalTokens,
+          error: errorMsg,
+        };
+      }
+    }
+
     const validation = await validateAction(
       action.tool,
       combinedDescriptor,
@@ -245,7 +396,7 @@ export async function executeMacro(
       macro.macroId,
     );
 
-    if (validation.riskLevel === 'block' || validation.riskLevel === 'warn') {
+    if (validation.riskLevel === 'block') {
       const errorMsg = `Action blocked by safety policy: ${validation.reason}`;
       const stepRes: MacroStepResult = {
         stepNumber,
@@ -276,6 +427,75 @@ export async function executeMacro(
         tokensUsed: totalTokens,
         error: errorMsg,
       };
+    } else if (validation.riskLevel === 'warn') {
+      if (!callbacks?.onRequireHitl) {
+        const errorMsg = `Action blocked by safety policy: ${validation.reason}`;
+        const stepRes: MacroStepResult = {
+          stepNumber,
+          tool: action.tool,
+          success: false,
+          healed: false,
+          error: errorMsg,
+        };
+        stepResults.push(stepRes);
+        callbacks?.onStepComplete?.(stepNumber, macro.actionSequence.length, stepRes);
+
+        await appendSecurityEvent({
+          type: 'macro_executed',
+          macroId: macro.macroId,
+          macroName: macro.name,
+          stepCount: stepsCompleted,
+          success: false,
+          error: errorMsg,
+        });
+
+        return {
+          macroId: macro.macroId,
+          name: macro.name,
+          success: false,
+          stepsCompleted,
+          totalSteps: macro.actionSequence.length,
+          stepResults,
+          tokensUsed: totalTokens,
+          error: errorMsg,
+        };
+      }
+
+      const approved = await callbacks.onRequireHitl(
+        `Action confirmation required: ${validation.reason}`
+      );
+      if (!approved) {
+        const errorMsg = `Action blocked: confirmation was rejected by user (${validation.reason})`;
+        const stepRes: MacroStepResult = {
+          stepNumber,
+          tool: action.tool,
+          success: false,
+          healed: false,
+          error: errorMsg,
+        };
+        stepResults.push(stepRes);
+        callbacks?.onStepComplete?.(stepNumber, macro.actionSequence.length, stepRes);
+
+        await appendSecurityEvent({
+          type: 'macro_executed',
+          macroId: macro.macroId,
+          macroName: macro.name,
+          stepCount: stepsCompleted,
+          success: false,
+          error: errorMsg,
+        });
+
+        return {
+          macroId: macro.macroId,
+          name: macro.name,
+          success: false,
+          stepsCompleted,
+          totalSteps: macro.actionSequence.length,
+          stepResults,
+          tokensUsed: totalTokens,
+          error: errorMsg,
+        };
+      }
     }
 
     // 2. Dispatch Action via direct tab scripting
