@@ -219,7 +219,7 @@ export class SpecialistRunner {
             this.transcript.push({
               role: 'tool',
               tool_call_id: tc.id,
-              content: wrapUntrustedContent(actor, toolResult),
+              content: wrapUntrustedContent(toolResult, actor),
             });
           }
           continue;

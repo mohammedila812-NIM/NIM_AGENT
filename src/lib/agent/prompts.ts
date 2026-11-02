@@ -193,13 +193,17 @@ export const AGENT_SYSTEM_PROMPT = `You are NIM Agent — an elite autonomous br
 
 
 /** Wrap untrusted external page/search content in strict delimiter tags to enforce instruction hierarchy. */
-export function wrapUntrustedContent(content: string, source: string): string {
+export function wrapUntrustedContent(content: string = '', source: string = ''): string {
+  // Defensive guard against non-string / undefined inputs
+  const safeContent = typeof content === 'string' ? content : String(content ?? '');
+  const safeSource = typeof source === 'string' ? source : String(source ?? '');
+
   // Sanitize internal delimiter tags to prevent delimiter breakout injections
-  const sanitized = content
+  const sanitized = safeContent
     .replace(/<\/?untrusted_external_content[^>]*>/gi, '[DELIMITER_STRIPPED]')
     .replace(/<\/?PAGE[^>]*>/gi, '[DELIMITER_STRIPPED]');
 
-  return `<untrusted_external_content source="${source}">\n${sanitized}\n</untrusted_external_content>`;
+  return `<untrusted_external_content source="${safeSource}">\n${sanitized}\n</untrusted_external_content>`;
 }
 
 /** Format a tool result as a ChatMessage (with multimodal ContentPart[] support). */

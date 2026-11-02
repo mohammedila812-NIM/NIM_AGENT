@@ -54,9 +54,9 @@ import {
 import { appendResearchNote } from '../../storage/tasks';
 import { wrapUntrustedContent } from '../prompts';
 import {
-  sanitizeWithQuarantine,
   InjectionDetectedError,
   processUntrustedPageContent,
+  UNTRUSTED_OUTPUT_TOOLS,
 } from '../quarantine';
 import {
   inspectElement,
@@ -100,6 +100,28 @@ export interface ToolExecutionContext {
 
 export class ToolDispatcher {
   public async execute(
+    tool: ValidatedToolCall,
+    ctx: ToolExecutionContext,
+  ): Promise<string> {
+    let result = await this.dispatchInternal(tool, ctx);
+
+    // Fail-safe quarantine chokepoint: enforce XML enclosure for all untrusted external tools
+    if (
+      UNTRUSTED_OUTPUT_TOOLS.has(tool.tool) &&
+      typeof result === 'string' &&
+      !result.startsWith('SECURITY_BLOCKED') &&
+      !result.startsWith('TOOL_ERROR') &&
+      !result.startsWith('BLOCKED_') &&
+      !result.startsWith('ERROR:') &&
+      !result.includes('<untrusted_external_content')
+    ) {
+      result = wrapUntrustedContent(result, `tool:${tool.tool}`);
+    }
+
+    return result;
+  }
+
+  private async dispatchInternal(
     tool: ValidatedToolCall,
     ctx: ToolExecutionContext,
   ): Promise<string> {
@@ -411,11 +433,11 @@ export class ToolDispatcher {
           processedContent = wrapUntrustedContent(page.content, page.url);
         }
 
-        const interactiveLines = page.interactive
+        const interactiveLines = (page.interactive || [])
           .map((e: { index: number; kind: string; meta: string }) => `  [${e.index}] ${e.kind} ${e.meta}`)
           .join('\n');
 
-        const linkLines = page.links
+        const linkLines = (page.links || [])
           .filter((l: { text: string; href: string }) => l.text)
           .map((l: { text: string; href: string }) => `  - "${l.text}" → ${l.href}`)
           .join('\n');
@@ -436,7 +458,7 @@ export class ToolDispatcher {
         }
 
         const output = [
-          `PAGE: "${wrapUntrustedContent(page.title, 'page:title')}" | ${page.url}`,
+          `PAGE: "${page.title}" | ${page.url}`,
           `LANG: ${page.lang}`,
           `─────────────────────────────────`,
           `CONTENT:`,
@@ -460,7 +482,7 @@ export class ToolDispatcher {
           { costLimits: ctx.config.costLimits },
         );
 
-        return `${imagePrefix}${output}`;
+        return `${imagePrefix}${wrapUntrustedContent(output, page.url)}`;
       }
 
       case 'click_element': {
@@ -1219,7 +1241,7 @@ Respond ONLY with valid JSON.`;
           summary,
         });
 
-        return `Summary generated and saved to Research Notes:\n${summary}`;
+        return `Summary generated and saved to Research Notes:\n${wrapUntrustedContent(summary, tabInfo?.url || 'page:summary')}`;
       }
 
       case 'list_tabs': {
@@ -1227,7 +1249,7 @@ Respond ONLY with valid JSON.`;
         const formatted = tabs
           .map((t) => `  - [Tab ID ${t.id}] "${t.title}" (${t.url})${t.active ? ' [ACTIVE]' : ''}`)
           .join('\n');
-        return `OPEN BROWSER TABS (${tabs.length}):\n${formatted || '  (none)'}`;
+        return `OPEN BROWSER TABS (${tabs.length}):\n${wrapUntrustedContent(formatted || '  (none)', 'browser:list_tabs')}`;
       }
 
       case 'switch_tab': {
@@ -1341,7 +1363,7 @@ Respond ONLY with valid JSON.`;
           finalReport = `${finalReport}\n\n**Blocked Tasks:**\n${blockedList}`;
         }
 
-        return finalReport;
+        return wrapUntrustedContent(finalReport, 'subagents:parallel_research');
       }
 
       case 'recall_session_history': {
@@ -1375,7 +1397,7 @@ Respond ONLY with valid JSON.`;
       case 'eval_page_script': {
         const tabId = await ctx.resolveTabId();
         const inspected = await inspectPageState(tabId, tool.target, tool.customPath);
-        return formatInspectedState(inspected);
+        return wrapUntrustedContent(formatInspectedState(inspected), 'page:eval_page_script');
       }
 
       case 'scratchpad_write': {
@@ -1415,7 +1437,8 @@ Respond ONLY with valid JSON.`;
       }
 
       case 'workspace_read_file': {
-        return await executeWorkspaceReadFile(tool.path);
+        const fileContent = await executeWorkspaceReadFile(tool.path);
+        return wrapUntrustedContent(fileContent, tool.path);
       }
 
       case 'workspace_list_files': {
@@ -1427,7 +1450,8 @@ Respond ONLY with valid JSON.`;
       }
 
       case 'workspace_search': {
-        return await executeWorkspaceSearch(tool.query);
+        const searchMatches = await executeWorkspaceSearch(tool.query);
+        return wrapUntrustedContent(searchMatches, `workspace:search:${tool.query}`);
       }
 
       case 'observe_page': {
@@ -1477,10 +1501,11 @@ Respond ONLY with valid JSON.`;
       }
 
       case 'knowledge_graph_query': {
-        return executeKnowledgeGraphQuery({
+        const kgRes = await executeKnowledgeGraphQuery({
           keyword: tool.keyword,
           maxNodes: tool.maxNodes,
         });
+        return wrapUntrustedContent(kgRes, 'knowledge_graph');
       }
 
       case 'knowledge_graph_add': {
@@ -1515,7 +1540,8 @@ Respond ONLY with valid JSON.`;
         const workerSummary = swarmResult.subResults
           .map((r) => `• **${r.name}** (${r.url}): ${r.error ? `❌ ${r.error}` : '✅ completed'}`)
           .join('\n');
-        return `## 🕸️ Swarm Research: "${swarmResult.topic}"\n\n**Sources checked:**\n${workerSummary}\n\n**Duration:** ${(swarmResult.durationMs / 1000).toFixed(1)}s\n\n---\n\n${swarmResult.synthesis}`;
+        const synthesisOutput = `## 🕸️ Swarm Research: "${swarmResult.topic}"\n\n**Sources checked:**\n${workerSummary}\n\n**Duration:** ${(swarmResult.durationMs / 1000).toFixed(1)}s\n\n---\n\n${swarmResult.synthesis}`;
+        return wrapUntrustedContent(synthesisOutput, `subagents:swarm_research:${tool.topic}`);
       }
 
       case 'screenshot': {
@@ -1590,7 +1616,8 @@ Respond ONLY with valid JSON.`;
             args: [tool.query],
           });
 
-          return `Visual Inspection (DOM Accessibility Fallback — active model "${ctx.config.model.id}" does not support vision):\n${domAnalysis[0]?.result ?? 'No visual DOM cues found.'}`;
+          const domResult = domAnalysis[0]?.result ?? 'No visual DOM cues found.';
+          return `Visual Inspection (DOM Accessibility Fallback — active model "${ctx.config.model.id}" does not support vision):\n${wrapUntrustedContent(domResult, 'page:visual_inspect')}`;
         }
 
         // Active model DOES support vision: capture viewport and query multimodal vision LLM
@@ -1631,7 +1658,7 @@ Key observation rules:
           });
 
           const analysis = res.choices[0]?.message?.content?.trim() || 'No visual analysis returned.';
-          return `[IMAGE_DATA:${dataUrl}] Visual Inspection Analysis for query "${tool.query}":\n\n${analysis}`;
+          return `[IMAGE_DATA:${dataUrl}] Visual Inspection Analysis for query "${tool.query}":\n\n${wrapUntrustedContent(analysis, 'page:visual_inspect')}`;
         } catch (apiErr) {
           return `Visual inspection failed during LLM evaluation: ${apiErr instanceof Error ? apiErr.message : String(apiErr)}`;
         }

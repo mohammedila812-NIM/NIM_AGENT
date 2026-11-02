@@ -19,7 +19,7 @@ function trimAndWrap(source: string, content: string): string {
   const trimmed = redacted.length > MAX_OUTPUT_CHARS
     ? redacted.slice(0, MAX_OUTPUT_CHARS) + `\n... [TRUNCATED ${redacted.length - MAX_OUTPUT_CHARS} characters]`
     : redacted;
-  return wrapUntrustedContent(source, trimmed);
+  return wrapUntrustedContent(trimmed, source);
 }
 
 function verifyAutonomousTier(tier: DevToolsTier, isAutonomous?: boolean): string | null {

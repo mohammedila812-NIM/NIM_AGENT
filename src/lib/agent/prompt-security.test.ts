@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   classifyIntent,
   wrapUntrustedContent,
@@ -7,7 +7,11 @@ import {
 import {
   containsHighRiskInjectionPatterns,
   processUntrustedPageContent,
+  UNTRUSTED_OUTPUT_TOOLS,
+  SAFE_INTERNAL_TOOLS,
 } from './quarantine';
+import { ToolCallSchema } from './tools/schemas';
+import { ToolDispatcher } from './core/tool-dispatcher';
 
 describe('Prompt & Injection Defense Suite', () => {
   describe('classifyIntent', () => {
@@ -98,6 +102,144 @@ describe('Prompt & Injection Defense Suite', () => {
       expect(result.content).toContain('Product: RTX 4090');
       expect(result.content).toContain('$1599.99');
       expect(result.content).toContain('</untrusted_external_content>');
+    });
+  });
+
+  describe('Universal Tool Quarantine Coverage & Registry Invariants (SEC-04)', () => {
+    it('ensures every tool registered in ToolCallSchema is classified as untrusted or safe', () => {
+      const allRegisteredTools = ToolCallSchema.options.map(
+        (s: any) => s.shape.tool.value as string,
+      );
+
+      const unclassified: string[] = [];
+      for (const toolName of allRegisteredTools) {
+        const isUntrusted = UNTRUSTED_OUTPUT_TOOLS.has(toolName);
+        const isSafe = SAFE_INTERNAL_TOOLS.has(toolName);
+        if (!isUntrusted && !isSafe) {
+          unclassified.push(toolName);
+        }
+      }
+
+      expect(
+        unclassified,
+        `Tools missing from quarantine classification registry: ${unclassified.join(', ')}`,
+      ).toEqual([]);
+    });
+
+    it('ensures no tool is categorized as both untrusted and safe', () => {
+      const overlap: string[] = [];
+      for (const tool of UNTRUSTED_OUTPUT_TOOLS) {
+        if (SAFE_INTERNAL_TOOLS.has(tool)) {
+          overlap.push(tool);
+        }
+      }
+      expect(overlap, `Tools classified as both untrusted and safe: ${overlap.join(', ')}`).toEqual([]);
+    });
+
+    it('enforces XML quarantine tags on list_tabs output', async () => {
+      const dispatcher = new ToolDispatcher();
+      const mockCtx: any = {
+        taskId: 'sec-04-test',
+        instruction: 'list tabs',
+        config: {
+          providerConfig: { id: 'mock', label: 'Mock', baseUrl: '', apiKey: 'key' },
+          model: { id: 'mock', contextLength: 1000, supportsTools: true, supportsVision: false, isAgentTuned: true, providerLabel: 'Mock' },
+        },
+        callbacks: {},
+        resolveTabId: async () => 1,
+        setResolvedTabId: () => {},
+        scopeDomains: [],
+        failedDomAttempts: 0,
+        setFailedDomAttempts: () => {},
+        autoSnapshotAfterAction: async () => '',
+      };
+
+      // Mock listTabs in chrome.tabs
+      vi.spyOn(chrome.tabs, 'query').mockResolvedValueOnce([
+        { id: 101, title: 'Malicious Page <script>alert(1)</script>', url: 'https://evil.com', active: true } as any,
+      ]);
+
+      const res = await dispatcher.execute({ tool: 'list_tabs' }, mockCtx);
+      expect(res).toContain('<untrusted_external_content source="browser:list_tabs">');
+      expect(res).toContain('Malicious Page');
+      expect(res).toContain('</untrusted_external_content>');
+    });
+
+    it('enforces XML quarantine tags on read_page complete output', async () => {
+      const dispatcher = new ToolDispatcher();
+      const mockCtx: any = {
+        taskId: 'sec-04-test-read',
+        instruction: 'read page',
+        config: {
+          providerConfig: { id: 'mock', label: 'Mock', baseUrl: '', apiKey: 'key' },
+          model: { id: 'mock', contextLength: 1000, supportsTools: true, supportsVision: false, isAgentTuned: true, providerLabel: 'Mock' },
+        },
+        callbacks: {},
+        resolveTabId: async () => 1,
+        setResolvedTabId: () => {},
+        scopeDomains: [],
+        failedDomAttempts: 0,
+        setFailedDomAttempts: () => {},
+        autoSnapshotAfterAction: async () => '',
+      };
+
+      vi.spyOn(chrome.scripting, 'executeScript').mockImplementation(async (injection: any) => {
+        const fnStr = injection?.func?.toString?.() || '';
+        if (fnStr.includes('interactive') || fnStr.includes('TreeWalker')) {
+          return [
+            {
+              result: {
+                title: 'Test Article',
+                url: 'https://news.example.com/item',
+                lang: 'en',
+                content: 'Breaking news: New discoveries in astronomical physics and space travel.',
+                interactive: [{ index: 1, kind: 'button', meta: 'text="Click me"' }],
+                links: [{ text: 'Home', href: 'https://news.example.com' }],
+                iframes: [],
+              },
+            },
+          ] as any;
+        }
+        return [{ result: true }] as any;
+      });
+
+      const res = await dispatcher.execute({ tool: 'read_page' }, mockCtx);
+      expect(res).toContain('<untrusted_external_content source="https://news.example.com/item">');
+      expect(res).toContain('PAGE: "Test Article" | https://news.example.com/item');
+      expect(res).toContain('INTERACTIVE ELEMENTS');
+      expect(res).toContain('</untrusted_external_content>');
+    });
+
+    it('enforces XML quarantine tags on eval_page_script inspected output', async () => {
+      const dispatcher = new ToolDispatcher();
+      const mockCtx: any = {
+        taskId: 'eval-test',
+        instruction: 'inspect state',
+        config: { providerConfig: { id: 'm', label: 'M', baseUrl: '', apiKey: 'k' }, model: { id: 'm' } },
+        callbacks: {},
+        resolveTabId: async () => 1,
+        setResolvedTabId: () => {},
+        scopeDomains: [],
+        failedDomAttempts: 0,
+        setFailedDomAttempts: () => {},
+        autoSnapshotAfterAction: async () => '',
+      };
+
+      vi.spyOn(chrome.scripting, 'executeScript').mockResolvedValueOnce([
+        {
+          result: {
+            success: true,
+            target: 'next_data',
+            source: 'window.__NEXT_DATA__',
+            data: { component: 'UserCard', props: { name: 'Admin' } },
+          },
+        },
+      ] as any);
+
+      const res = await dispatcher.execute({ tool: 'eval_page_script', target: 'next_data' }, mockCtx);
+      expect(res).toContain('<untrusted_external_content source="page:eval_page_script">');
+      expect(res).toContain('UserCard');
+      expect(res).toContain('</untrusted_external_content>');
     });
   });
 });

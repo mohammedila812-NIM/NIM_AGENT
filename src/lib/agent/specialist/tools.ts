@@ -106,7 +106,7 @@ export async function checkSpecialist(params: { jobId: string }): Promise<string
   };
 
   if (job.report) {
-    return `Specialist Job "${job.id}" has COMPLETED (${job.status}).\nSummary: ${job.report.summary}\nEdits made: ${job.report.edits.length}\nUse await_specialist or inspect reports drained into your context for full report details.`;
+    return `Specialist Job "${job.id}" has COMPLETED (${job.status}).\nSummary: ${wrapUntrustedContent(job.report.summary, `specialist:${job.id}:summary`)}\nEdits made: ${job.report.edits.length}\nUse await_specialist or inspect reports drained into your context for full report details.`;
   }
 
   return JSON.stringify(status, null, 2);

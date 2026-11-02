@@ -490,6 +490,16 @@ describe('Chrome DevTools Protocol (CDP) Security & Architecture Test Suite', ()
       expect(res.result?.body.length).toBeLessThan(largeBody.length);
       spy.mockRestore();
     });
+
+    it('verifies DevTools trimAndWrap correctly encloses output without inverting source and content (SEC-04)', async () => {
+      const { readConsole } = await import('./tools');
+      const spy = vi.spyOn(chrome.debugger, 'sendCommand').mockResolvedValueOnce({} as any);
+      const res = await readConsole({ tabId: 10, isAutonomous: false });
+      expect(res).toContain('<untrusted_external_content source="cdp:read_console">');
+      expect(res).toContain('</untrusted_external_content>');
+      expect(res.startsWith('<untrusted_external_content source="cdp:read_console">')).toBe(true);
+      spy.mockRestore();
+    });
   });
 
   // ── 10. Architecture Invariant: No other module calls chrome.debugger ──────
