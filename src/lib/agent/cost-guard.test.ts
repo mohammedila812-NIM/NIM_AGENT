@@ -8,6 +8,7 @@ import {
   estimateTokenCountFromChars,
   DEFAULT_CONSERVATIVE_PRICING,
 } from './cost-guard';
+import { PRICING_VERIFIED_ON, PRICING_DISCLAIMER, formatEstimatedCost } from '../llm/model-registry';
 
 describe('Cost Guard Budget Enforcement', () => {
   beforeEach(async () => {
@@ -83,6 +84,17 @@ describe('Cost Guard Budget Enforcement', () => {
       expect(estimateTokenCountFromChars(400)).toBe(100);
       expect(estimateTokenCountFromChars(15)).toBe(4);
       expect(estimateTokenCountFromChars(0)).toBe(1); // At least 1 token baseline
+    });
+
+    it('exposes PRICING_VERIFIED_ON timestamp and disclaimer for rate auditability', () => {
+      expect(PRICING_VERIFIED_ON).toBe('2026-11-02');
+      expect(PRICING_DISCLAIMER).toContain('estimates subject to change');
+    });
+
+    it('formats costs with "~$" prefix to denote estimated cost values in UI', () => {
+      expect(formatEstimatedCost(0.0123)).toBe('~$0.012');
+      expect(formatEstimatedCost(0)).toBe('~$0.000');
+      expect(formatEstimatedCost(1.5)).toBe('~$1.500');
     });
   });
 });

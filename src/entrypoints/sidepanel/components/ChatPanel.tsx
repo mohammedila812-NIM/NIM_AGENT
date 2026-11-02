@@ -9,7 +9,7 @@ import {
   Mic, MicOff, Volume2, VolumeX, Bot, RotateCcw,
 } from 'lucide-react';
 import { MarkdownMessage } from './MarkdownMessage';
-import { inferVisionSupport } from '../../../lib/llm/model-registry';
+import { inferVisionSupport, formatEstimatedCost } from '../../../lib/llm/model-registry';
 import { VoiceDictation, AudioBriefing, VoiceRecorder, transcribeAudio } from '../../../lib/voice/speech';
 import { cancelSpecialist, rollbackSpecialistEdits } from '../../../lib/agent/specialist/tools';
 
@@ -666,7 +666,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         </div>
 
         <div>
-          <span>${costState.todayCostUsd.toFixed(3)}</span>
+          <span>{formatEstimatedCost(costState.todayCostUsd)}</span>
         </div>
       </div>
 

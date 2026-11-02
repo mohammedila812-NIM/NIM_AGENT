@@ -7,6 +7,28 @@ export interface ModelPricing {
 }
 
 /**
+ * Date when default provider token pricing rates were audited and confirmed against official provider documentation.
+ * Pricing rates are estimates subject to change by model providers at any time.
+ * Official pricing documentation references:
+ * - DeepSeek: https://api-docs.deepseek.com/quick_start/pricing
+ * - Anthropic: https://www.anthropic.com/pricing
+ * - Google Gemini: https://ai.google.dev/pricing
+ * - OpenAI: https://openai.com/api/pricing/
+ * - NVIDIA NIM: https://build.nvidia.com/
+ * - Groq: https://groq.com/pricing/
+ * - Ollama / Local: $0.00 (Self-hosted offline compute)
+ */
+export const PRICING_VERIFIED_ON = '2026-11-02';
+
+export const PRICING_DISCLAIMER =
+  'Token pricing rates are estimates subject to change by model providers. Check provider portals for live billing details.';
+
+/** Formats a calculated USD cost into an explicit estimate label for UI display (e.g. "~$0.012"). */
+export function formatEstimatedCost(costUsd: number): string {
+  return `~$${costUsd.toFixed(3)}`;
+}
+
+/**
  * Clearly-labelled conservative fallback pricing for unknown models ($3.00/M input, $15.00/M output).
  * Matches flagship tier (Claude 3.5 Sonnet / GPT-4o class) to prevent cost overruns on unmetered models.
  */
