@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { extractElementFingerprint, verifyElementFingerprint } from './element-resolver';
 import { isDestructiveAction, isSensitiveFieldName, DESTRUCTIVE_KEYWORDS, SENSITIVE_FIELD_PATTERNS } from '../security-patterns';
 import { validateAction } from '../action-validator';
@@ -6,6 +6,8 @@ import { executeFallback, evaluateSecurityChallenge, type ChallengeContext } fro
 import { SENSITIVE_EXTRACTION_DOMAINS } from '../../knowledge/entity-extractor';
 import { hostMatchesAny } from '../sentinel/host-matcher';
 import { JSDOM } from 'jsdom';
+import * as clientModule from '../../llm/client';
+import { ReActLoopController } from './react-loop';
 
 describe('Phase 4 Security & Dispatcher Audit Suite', () => {
   describe('Finding 19: Strong Element Fingerprinting & TOCTOU Integrity', () => {
@@ -179,6 +181,65 @@ describe('Phase 4 Security & Dispatcher Audit Suite', () => {
       const challenge = evaluateSecurityChallenge(authContext);
       expect(challenge.detected).toBe(true);
       expect(challenge.type).toBe('2fa');
+    });
+  });
+
+  describe('Finding REL-03: Hard Loop Breaker after 4 consecutive identical actions', () => {
+    it('halts agent loop and returns an informative diagnostic message when an identical tool call repeats 4 times', async () => {
+      const chatSpy = vi.spyOn(clientModule, 'chatCompletion').mockResolvedValue({
+        choices: [
+          {
+            message: {
+              role: 'assistant',
+              content: 'Attempting to click next button again',
+              tool_calls: [
+                {
+                  id: 'call_loop_1',
+                  type: 'function',
+                  function: {
+                    name: 'click_element',
+                    arguments: JSON.stringify({ target: '#nav-next-button' }),
+                  },
+                },
+              ],
+            },
+          },
+        ],
+        usage: { total_tokens: 150, prompt_tokens: 100, completion_tokens: 50 },
+      } as any);
+
+      const statusHistory: Array<{ status: string; detail?: string }> = [];
+      const controller = new ReActLoopController(
+        'loop-breaker-test-task',
+        'Click the next button and proceed',
+        {
+          providerConfig: { id: 'mock', label: 'Mock', baseUrl: '', apiKey: 'key' },
+          model: { id: 'meta/llama-3.2-11b-vision-instruct', contextLength: 4000, supportsTools: true, supportsVision: true, isAgentTuned: true, providerLabel: 'Mock' },
+          maxIterations: 10,
+          pinnedTabId: 1,
+        },
+        {
+          onStatusChange: (status, detail) => {
+            statusHistory.push({ status, detail });
+          },
+          onHITLRequired: async () => true,
+        },
+      );
+
+      const result = await controller.run();
+      expect(result).toContain('Agent halted: Loop detected');
+      expect(result).toContain('click_element');
+      expect(result).toContain('#nav-next-button');
+      expect(result).toContain('4 consecutive times');
+
+      const errorStatus = statusHistory.find((s) => s.status === 'error');
+      expect(errorStatus).toBeDefined();
+      expect(errorStatus?.detail).toContain('Hard Loop Breaker');
+
+      // Ensure it aborted after exactly 4 ReAct tool-call attempts rather than exhausting all 10 maxIterations
+      const agentStepCalls = chatSpy.mock.calls.filter((c) => Boolean(c[1]?.tools));
+      expect(agentStepCalls).toHaveLength(4);
+      chatSpy.mockRestore();
     });
   });
 });

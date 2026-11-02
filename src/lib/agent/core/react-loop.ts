@@ -758,10 +758,25 @@ export class ReActLoopController {
           });
         }
 
-        const actionSig = `${validTool.tool}:${targetStr}`;
+        const { tool: toolName, ...restArgs } = validTool as Record<string, unknown>;
+        const actionSig = `${toolName}:${JSON.stringify(restArgs)}`;
         this.recentActionSignatures.push(actionSig);
-        if (this.recentActionSignatures.length > 6) {
+        if (this.recentActionSignatures.length > 10) {
           this.recentActionSignatures.shift();
+        }
+
+        // Hard loop breaker: abort runaway agent loops after 4 consecutive identical actions (REL-03)
+        const recent4 = this.recentActionSignatures.slice(-4);
+        if (recent4.length >= 4 && recent4.every((s) => s === actionSig)) {
+          const stallMsg = `Agent halted by Hard Loop Breaker: Tool "${toolName}" was called with identical arguments 4 consecutive times without making progress. Stalled action: ${actionSig}`;
+          this.callbacks.onStatusChange?.('error', stallMsg);
+          await appendSecurityEvent({
+            type: 'action_blocked',
+            action: actionSig,
+            reason: `Hard loop breaker triggered on 4 consecutive repeats of ${actionSig}`,
+          });
+          await deleteCheckpoint(this.taskId);
+          return `Agent halted: Loop detected. Called "${toolName}" with identical arguments 4 consecutive times without making progress (${actionSig}). Please try modifying your instructions or specifying alternative selectors.`;
         }
 
         const recentConsecutive = this.recentActionSignatures.slice(-3);
