@@ -134,7 +134,7 @@ export async function executeBatchFormFill(
         try {
           el.focus();
 
-          const label = (el as HTMLInputElement).name || el.getAttribute('placeholder') || el.getAttribute('aria-label') || el.id || item.target;
+          const label = (el as HTMLInputElement).name || el.id || item.target;
 
           if (el instanceof HTMLSelectElement) {
             // Select dropdown
@@ -258,7 +258,8 @@ export function formatBatchFillResult(result: BatchFormFillResult): string {
 
   for (const r of result.results) {
     const icon = r.status === 'filled' ? '✅' : r.status === 'skipped' ? '⚠️' : '❌';
-    const labelPart = r.label ? ` (${r.label})` : '';
+    const cleanLabel = r.label ? r.label.replace(/[^a-zA-Z0-9_\-\s]/g, '').slice(0, 30).trim() : '';
+    const labelPart = cleanLabel ? ` (${cleanLabel})` : '';
     const errPart = r.error ? ` — ${r.error}` : '';
     lines.push(`  ${icon} [${r.target}]${labelPart}: ${r.status}${errPart}`);
   }

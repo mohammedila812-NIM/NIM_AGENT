@@ -646,7 +646,7 @@ export async function undoDevToolsEdit(ctx: DevToolsToolContext): Promise<string
         return `Failed to revert styles on "${snapshot.target}": ${revertRes.error}`;
       }
 
-      return `Reverted style edit on "${snapshot.target}" to previous snapshot state: "${snapshot.previousValue}".`;
+      return `Reverted style edit on "${snapshot.target}" to previous snapshot state.`;
     }
 
     return `Failed to undo edit: unsupported snapshot type "${snapshot.type}" on "${snapshot.target}".`;

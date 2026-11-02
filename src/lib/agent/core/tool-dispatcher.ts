@@ -727,13 +727,13 @@ export class ToolDispatcher {
                   if (expectedFingerprint.href && currentFingerprint.href && currentFingerprint.href !== expectedFingerprint.href) {
                     return {
                       success: false,
-                      error: `TOCTOU_MISMATCH: Link destination shifted from "${expectedFingerprint.href}" to "${currentFingerprint.href}" during approval. Click aborted for safety.`,
+                      error: 'TOCTOU_MISMATCH: Link destination shifted during approval. Click aborted for safety.',
                     };
                   }
                   if (expectedFingerprint.nimId && currentFingerprint.nimId && currentFingerprint.nimId !== expectedFingerprint.nimId) {
                     return {
                       success: false,
-                      error: `TOCTOU_MISMATCH: Element ID shifted from [${expectedFingerprint.nimId}] to [${currentFingerprint.nimId}] during approval. Click aborted for safety.`,
+                      error: 'TOCTOU_MISMATCH: Element ID shifted during approval. Click aborted for safety.',
                     };
                   }
                   if (expectedFingerprint.normalizedText && currentFingerprint.normalizedText) {
@@ -745,7 +745,7 @@ export class ToolDispatcher {
                     if (!textMatches && expectedFingerprint.ariaLabel && currentFingerprint.ariaLabel !== expectedFingerprint.ariaLabel) {
                       return {
                         success: false,
-                        error: `TOCTOU_MISMATCH: Page content shifted during approval (expected: "${expectedFingerprint.normalizedText}", got: "${currentFingerprint.normalizedText}"). Click aborted for safety.`,
+                        error: 'TOCTOU_MISMATCH: Page content shifted during approval. Click aborted for safety.',
                       };
                     }
                   }
@@ -1055,7 +1055,12 @@ Respond ONLY with valid JSON.`;
                 }
               }
               if (matchedIndex === -1) {
-                const available = Array.from(el.options).map(o => `"${o.text}"`).slice(0, 6).join(', ');
+                const available = Array.from(el.options)
+                  .map(o => o.text.replace(/[^a-zA-Z0-9_\-\s]/g, '').slice(0, 25).trim())
+                  .filter(Boolean)
+                  .slice(0, 6)
+                  .map(t => `"${t}"`)
+                  .join(', ');
                 return { success: false, error: `Option "${optValue}" not found. Available: [${available}]` };
               }
               el.selectedIndex = matchedIndex;
@@ -1254,9 +1259,10 @@ Respond ONLY with valid JSON.`;
 
       case 'switch_tab': {
         const res = await switchTab(tool.tabId);
-        return res.success
+        const text = res.success
           ? `Switched active tab to: "${res.tab?.title}" (${res.tab?.url})`
           : `Failed to switch tab: ${res.error}`;
+        return wrapUntrustedContent(text, 'browser:switch_tab');
       }
 
       case 'close_tab': {
@@ -1367,7 +1373,8 @@ Respond ONLY with valid JSON.`;
       }
 
       case 'recall_session_history': {
-        return await recallSessionHistory(ctx.taskId, tool.query, tool.last_n);
+        const recalled = await recallSessionHistory(ctx.taskId, tool.query, tool.last_n);
+        return wrapUntrustedContent(recalled, 'session:recall');
       }
 
       case 'fill_form': {
