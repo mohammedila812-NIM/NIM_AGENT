@@ -348,14 +348,16 @@ export async function fxGhostCursor(
           transform: translate(-4px, -4px);
         `;
 
-        cursorContainer.innerHTML = `
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" style="filter: drop-shadow(0 2px 8px rgba(34,197,94,0.6));">
-            <path d="M4 4L11 20L14 13L21 10L4 4Z" fill="#22c55e" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
-          </svg>
-          <div style="background: rgba(15, 23, 42, 0.92); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.5); font-family: ui-sans-serif, system-ui, sans-serif; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 9999px; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,0.4); backdrop-filter: blur(4px);">
-            ${label}
-          </div>
-        `;
+        // Render static SVG arrow
+        const svgWrapper = doc.createElement('div');
+        svgWrapper.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" style="filter: drop-shadow(0 2px 8px rgba(34,197,94,0.6));"><path d="M4 4L11 20L14 13L21 10L4 4Z" fill="#22c55e" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/></svg>';
+        if (svgWrapper.firstElementChild) cursorContainer.appendChild(svgWrapper.firstElementChild);
+
+        // Safe textContent for dynamic intent label (prevents XSS)
+        const labelDiv = doc.createElement('div');
+        labelDiv.style.cssText = 'background: rgba(15, 23, 42, 0.92); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.5); font-family: ui-sans-serif, system-ui, sans-serif; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 9999px; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,0.4); backdrop-filter: blur(4px);';
+        labelDiv.textContent = label;
+        cursorContainer.appendChild(labelDiv);
 
         h.appendChild(cursorContainer);
 
@@ -447,28 +449,51 @@ export async function fxUpdatePill(tabId: number, state: PillState): Promise<voi
           ? `Step ${st.stepNumber} failed`
           : `Step ${st.stepNumber}: ${st.tool.replace(/_/g, ' ')}`;
 
-        pill.innerHTML = `
-          <div style="display:flex;align-items:center;gap:6px;">
-            <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${dotColor};box-shadow:${dotGlow};"></span>
-            <span style="color:#93c5fd;font-weight:600;font-size:11px;letter-spacing:0.02em;">NIM</span>
-          </div>
-          <span style="height:12px;width:1px;background:rgba(255,255,255,0.15);"></span>
-          <span style="color:#f1f5f9;font-weight:500;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${labelText}</span>
-          <button id="nim-pill-stop-btn" style="margin-left:4px;background:rgba(239,68,68,0.2);color:#fca5a5;border:1px solid rgba(239,68,68,0.4);padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:600;cursor:pointer;transition:all 0.15s;">
-            Stop
-          </button>
-        `;
-
-        const stopBtn = pill.querySelector('#nim-pill-stop-btn');
-        if (stopBtn) {
-          stopBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-              chrome.runtime.sendMessage({ type: 'AGENT_STOP', taskId: st.taskId });
-            }
-            pill?.remove();
-          });
+        // Clear existing children safely
+        while (pill.firstChild) {
+          pill.removeChild(pill.firstChild);
         }
+
+        // Brand badge
+        const brandDiv = doc.createElement('div');
+        brandDiv.style.cssText = 'display:flex;align-items:center;gap:6px;';
+
+        const dotSpan = doc.createElement('span');
+        dotSpan.style.cssText = `display:inline-block;width:7px;height:7px;border-radius:50%;background:${dotColor};box-shadow:${dotGlow};`;
+        brandDiv.appendChild(dotSpan);
+
+        const brandText = doc.createElement('span');
+        brandText.style.cssText = 'color:#93c5fd;font-weight:600;font-size:11px;letter-spacing:0.02em;';
+        brandText.textContent = 'NIM';
+        brandDiv.appendChild(brandText);
+
+        // Divider
+        const dividerSpan = doc.createElement('span');
+        dividerSpan.style.cssText = 'height:12px;width:1px;background:rgba(255,255,255,0.15);';
+
+        // Label span with textContent escaping (prevents XSS from tool name or step status)
+        const labelSpan = doc.createElement('span');
+        labelSpan.style.cssText = 'color:#f1f5f9;font-weight:500;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        labelSpan.textContent = labelText;
+
+        // Stop button
+        const stopBtn = doc.createElement('button');
+        stopBtn.id = 'nim-pill-stop-btn';
+        stopBtn.style.cssText = 'margin-left:4px;background:rgba(239,68,68,0.2);color:#fca5a5;border:1px solid rgba(239,68,68,0.4);padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:600;cursor:pointer;transition:all 0.15s;';
+        stopBtn.textContent = 'Stop';
+
+        stopBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+            chrome.runtime.sendMessage({ type: 'AGENT_STOP', taskId: st.taskId });
+          }
+          pill?.remove();
+        });
+
+        pill.appendChild(brandDiv);
+        pill.appendChild(dividerSpan);
+        pill.appendChild(labelSpan);
+        pill.appendChild(stopBtn);
       },
       args: [state],
     });
@@ -494,4 +519,3 @@ export async function fxRemovePill(tabId: number): Promise<void> {
     // Non-fatal
   }
 }
-
