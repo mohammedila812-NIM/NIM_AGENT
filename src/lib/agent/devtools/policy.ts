@@ -85,6 +85,8 @@ export const T2_METHODS: readonly string[] = [
   'DOM.setOuterHTML',
   'DOM.setAttributeValue',
   'DOM.removeAttribute',
+  'DOM.removeNode',
+  'Page.handleJavaScriptDialog',
   'CSS.setStyleTexts',
   'CSS.setRuleSelector',
   'Debugger.enable',
@@ -165,6 +167,9 @@ export const FORBIDDEN_SCHEMES = [
   'about:',
   'data:',
   'view-source:',
+  'file:',
+  'javascript:',
+  'blob:',
 ];
 
 /**
@@ -180,6 +185,49 @@ export function isForbiddenCDPMethod(method: string): boolean {
 export function isMethodAllowedForTier(method: string, tier: DevToolsTier): boolean {
   if (isForbiddenCDPMethod(method)) return false;
   return TIER_ALLOWLISTS[tier]?.has(method) ?? false;
+}
+
+/**
+ * Strict allowlist for internal read-only scripts evaluated via Runtime.evaluate
+ * under lower tiers (T0/T1). LLM or agent-generated scripts must never match this.
+ */
+export function isAuthorizedInternalReadOnlyExpression(expression: unknown): boolean {
+  if (typeof expression !== 'string') return false;
+  const normalized = expression.trim().replace(/\s+/g, ' ');
+
+  // 1. Console log buffer read (T0)
+  if (
+    normalized === '(() => { return (window.__nimConsoleBuffer || []).slice(-50); })()' ||
+    normalized === '(function() { return window.__nim_console_logs || []; })()'
+  ) {
+    return true;
+  }
+
+  // 2. Network performance read (T0)
+  if (
+    normalized ===
+      "(() => { const perf = performance.getEntriesByType('resource').slice(-30); return perf.map(p => ({ name: p.name, initiatorType: p.initiatorType, duration: Math.round(p.duration), transferSize: p.transferSize, })); })()" ||
+    /^\(function\(\) \{ return window\.performance \? window\.performance\.getEntriesByType\('resource'\)\.slice\(-\d+\)\.map\(function\(e\) \{ return \{ name: e\.name, entryType: e\.entryType, duration: Math\.round\(e\.duration\), transferSize: e\.transferSize \|\| 0 \}; \}\) : \[\]; \}\)\(\)$/.test(
+      normalized,
+    )
+  ) {
+    return true;
+  }
+
+  // 3. Storage read (T1) (localStorage or sessionStorage only)
+  if (
+    normalized ===
+      '(() => { const store = localStorage; const out = {}; for (let i = 0; i < store.length; i++) { const k = store.key(i); if (k) out[k] = store.getItem(k); } return out; })()' ||
+    normalized ===
+      '(() => { const store = sessionStorage; const out = {}; for (let i = 0; i < store.length; i++) { const k = store.key(i); if (k) out[k] = store.getItem(k); } return out; })()' ||
+    /^\(function\(\) \{ var s = window\.(localStorage|sessionStorage); if \(!s\) return \{\}; var o = \{\}; for \(var i = 0; i < s\.length; i\+\+\) \{ var k = s\.key\(i\); o\[k\] = s\.getItem\(k\); \} return o; \}\)\(\)$/.test(
+      normalized,
+    )
+  ) {
+    return true;
+  }
+
+  return false;
 }
 
 /**
@@ -201,10 +249,19 @@ export function isDevToolsBlockedUrl(
     }
   }
 
+  // 1b. Check UNC paths or protocol-relative file paths (e.g. \\server\share or //server/share)
+  if (lowerUrl.startsWith('\\\\') || lowerUrl.startsWith('//')) {
+    return { blocked: true, reason: 'UNC-style file paths and protocol-relative URLs are strictly forbidden' };
+  }
+
   // 2. Parse hostname
   let host = '';
   try {
-    host = new URL(urlStr).hostname.toLowerCase();
+    const parsed = new URL(urlStr);
+    if (FORBIDDEN_SCHEMES.includes(parsed.protocol)) {
+      return { blocked: true, reason: `Inspection of internal browser scheme "${parsed.protocol}" is strictly forbidden` };
+    }
+    host = parsed.hostname.toLowerCase();
   } catch {
     return { blocked: true, reason: 'Failed to parse URL hostname (fail-closed)' };
   }

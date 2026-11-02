@@ -88,10 +88,54 @@ describe('Chrome DevTools Protocol (CDP) Security & Architecture Test Suite', ()
       expect(res.error).toContain('TIER_DENIED');
     });
 
-    it('allows internal read-only evaluation with skipHitl: true at T0', async () => {
+    it('denies arbitrary Runtime.evaluate at T0/T1 even with skipHitl or fake internalReadOnly', async () => {
       await setDevToolsSessionTier(97, 'T0');
-      const res = await cdpSession.send(97, 'Runtime.evaluate', { expression: '1+1' }, { tier: 'T0', skipHitl: true });
-      expect(res.error).toBeUndefined();
+      const resT0 = await cdpSession.send(97, 'Runtime.evaluate', { expression: '1+1' }, { tier: 'T0', skipHitl: true });
+      expect(resT0.success).toBe(false);
+      expect(resT0.error).toContain('TIER_DENIED');
+
+      const resT0Spoof = await cdpSession.send(97, 'Runtime.evaluate', { expression: '1+1' }, { tier: 'T0', internalReadOnly: true });
+      expect(resT0Spoof.success).toBe(false);
+      expect(resT0Spoof.error).toContain('TIER_DENIED');
+
+      await setDevToolsSessionTier(97, 'T1');
+      const resT1 = await cdpSession.send(97, 'Runtime.evaluate', { expression: 'alert(document.cookie)' }, { tier: 'T1', skipHitl: true });
+      expect(resT1.success).toBe(false);
+      expect(resT1.error).toContain('TIER_DENIED');
+    });
+
+    it('allows legitimate internal read-only evaluation at T0/T1', async () => {
+      await setDevToolsSessionTier(97, 'T0');
+      const resConsole = await cdpSession.send(
+        97,
+        'Runtime.evaluate',
+        {
+          expression: `(() => {\n        return (window.__nimConsoleBuffer || []).slice(-50);\n      })()`,
+        },
+        { tier: 'T0', internalReadOnly: true },
+      );
+      expect(resConsole.error).toBeUndefined();
+
+      const resNetwork = await cdpSession.send(
+        97,
+        'Runtime.evaluate',
+        {
+          expression: `(() => {\n        const perf = performance.getEntriesByType('resource').slice(-30);\n        return perf.map(p => ({\n          name: p.name,\n          initiatorType: p.initiatorType,\n          duration: Math.round(p.duration),\n          transferSize: p.transferSize,\n        }));\n      })()`,
+        },
+        { tier: 'T0', internalReadOnly: true },
+      );
+      expect(resNetwork.error).toBeUndefined();
+
+      await setDevToolsSessionTier(97, 'T1');
+      const resStorage = await cdpSession.send(
+        97,
+        'Runtime.evaluate',
+        {
+          expression: `(() => {\n          const store = localStorage;\n          const out = {};\n          for (let i = 0; i < store.length; i++) {\n            const k = store.key(i);\n            if (k) out[k] = store.getItem(k);\n          }\n          return out;\n        })()`,
+        },
+        { tier: 'T1', internalReadOnly: true },
+      );
+      expect(resStorage.error).toBeUndefined();
     });
   });
 
@@ -157,6 +201,16 @@ describe('Chrome DevTools Protocol (CDP) Security & Architecture Test Suite', ()
       expect(isDevToolsBlockedUrl('chrome://settings').blocked).toBe(true);
       expect(isDevToolsBlockedUrl('chrome-extension://abcdef/options.html').blocked).toBe(true);
       expect(isDevToolsBlockedUrl('about:blank').blocked).toBe(true);
+    });
+
+    it('blocks file:, javascript:, blob:, and UNC paths', () => {
+      expect(isDevToolsBlockedUrl('file:///C:/Users/secret.txt').blocked).toBe(true);
+      expect(isDevToolsBlockedUrl('FILE:///etc/passwd').blocked).toBe(true);
+      expect(isDevToolsBlockedUrl('file://server/share/data.csv').blocked).toBe(true);
+      expect(isDevToolsBlockedUrl('javascript:alert(1)').blocked).toBe(true);
+      expect(isDevToolsBlockedUrl('blob:https://example.com/uuid').blocked).toBe(true);
+      expect(isDevToolsBlockedUrl('\\\\fileserver\\public\\data').blocked).toBe(true);
+      expect(isDevToolsBlockedUrl('//evil-server/share').blocked).toBe(true);
     });
 
     it('handles lookalike hosts correctly (subdomain vs malicious lookalike suffix)', () => {

@@ -111,7 +111,7 @@ export async function readConsole(
         return (window.__nimConsoleBuffer || []).slice(-50);
       })()`,
       returnByValue: true,
-    }, { tier: 'T0', skipHitl: true });
+    }, { tier: 'T0', internalReadOnly: true, skipHitl: true });
 
     const buffer = evalRes.result?.result?.value;
     const output = JSON.stringify(buffer || [], null, 2);
@@ -145,7 +145,7 @@ export async function readNetwork(
         }));
       })()`,
       returnByValue: true,
-    }, { tier: 'T0', skipHitl: true });
+    }, { tier: 'T0', internalReadOnly: true, skipHitl: true });
 
     const entries = (evalRes.result?.result?.value as Array<{ name: string }>) || [];
     const filtered = params.filter
@@ -201,7 +201,7 @@ export async function readStorage(
         })()`,
         returnByValue: true,
       },
-      { tier: 'T1', skipHitl: true },
+      { tier: 'T1', internalReadOnly: true, skipHitl: true },
     );
 
     const storeData = evalRes.result?.result?.value || {};

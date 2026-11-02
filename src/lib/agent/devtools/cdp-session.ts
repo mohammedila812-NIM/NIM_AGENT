@@ -10,6 +10,7 @@ import {
   type DevToolsTier,
   TIER_LEVELS,
   isMethodAllowedForTier,
+  isAuthorizedInternalReadOnlyExpression,
   isDevToolsBlockedUrl,
   getDevToolsSessionTier,
   setDevToolsSessionTier,
@@ -25,6 +26,7 @@ export interface DevToolsSendOptions {
   approvalId?: string;
   expectedPayloadHash?: string;
   skipHitl?: boolean;
+  internalReadOnly?: boolean;
   actor?: string; // e.g. 'main-agent' or 'specialist:<model>:<jobId>'
   onHITLRequired?: (details: {
     method: string;
@@ -312,8 +314,13 @@ class CDPSessionManager {
     }
 
     // 3. Verify method allowlist for tier
-    // Internal read-only tool calls (e.g. read_console, read_network, read_storage) execute safe hardcoded expressions with skipHitl: true
-    const isInternalReadEval = method === 'Runtime.evaluate' && options.skipHitl === true;
+    // Internal read-only tool calls (read_console, read_network, read_storage) execute safe hardcoded expressions with internalReadOnly: true
+    const isInternalReadEval =
+      method === 'Runtime.evaluate' &&
+      options.internalReadOnly === true &&
+      typeof params.expression === 'string' &&
+      isAuthorizedInternalReadOnlyExpression(params.expression);
+
     if (!isInternalReadEval && !isMethodAllowedForTier(method, currentTier)) {
       const err = `TIER_DENIED: Method "${method}" is not permitted under current tier "${currentTier}".`;
       await appendDevToolsAudit({
@@ -370,7 +377,7 @@ class CDPSessionManager {
       method.startsWith('CSS.set') ||
       method.startsWith('Debugger.set') ||
       method.startsWith('Fetch.') ||
-      method === 'Runtime.evaluate' ||
+      (method === 'Runtime.evaluate' && !isInternalReadEval) ||
       method.startsWith('Input.dispatch');
 
     const payloadHash = await computePayloadHash({ method, params });
