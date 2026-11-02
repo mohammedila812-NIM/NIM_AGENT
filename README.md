@@ -6,12 +6,12 @@
 [![Tests Passing](https://img.shields.io/badge/Vitest-364%2F364%20Passing-brightgreen?style=flat-square&logo=vitest)](https://vitest.dev)
 [![E2E Tests](https://img.shields.io/badge/Playwright-E2E%20Verified-45ba4b?style=flat-square&logo=playwright)](https://playwright.dev)
 [![TypeScript](https://img.shields.io/badge/typescript-5.5%2B-blue?style=flat-square&logo=typescript)](https://www.typescriptlang.org)
-[![Zero Telemetry](https://img.shields.io/badge/Privacy-Zero%20Telemetry%20%7C%20100%25%20Local-success?style=flat-square&logo=shield)](LICENSE)
+[![Zero Telemetry](https://img.shields.io/badge/Privacy-Zero%20Telemetry%20%7C%20Local%20First-success?style=flat-square&logo=shield)](LICENSE)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-black?style=flat-square)](LICENSE)
 
 > **The zero-backend, multi-model autonomous AI browser agent extension for Chrome, Edge, and Brave.**  
 > Powered by **NVIDIA NIM, Google Gemini, OpenAI, Groq, and local Ollama**.  
-> Features **Prompt-to-Playwright Test Generation**, **Whisper Voice Dictation**, **Reels/Shorts Autopilot**, **Two-Stage Mind2Act Grounding**, an **IndexedDB Virtual Workspace**, and **Ambient In-Page Telemetry**.
+> Features **Prompt-to-Playwright Test Generation**, **Reels/Shorts Autopilot**, **Two-Stage Mind2Act Grounding**, an **IndexedDB Virtual Workspace**, and **Ambient In-Page Telemetry**.
 
 ---
 
@@ -63,10 +63,10 @@ NIM Agent is engineered around strict fail-closed boundaries, process isolation,
   - **T2 (Live DOM Mutations):** Style editing and DOM mutations with automated undo snapshots.
   - **T3 (Evaluation):** Script evaluation guarded by TOCTOU payload-hash Human-In-The-Loop approvals.
   - Dangerous protocols (`chrome:`, `file:`, `javascript:`, `blob:`, UNC paths) and forbidden method families (`Browser.*`, `Target.*`) are strictly blocked fail-closed.
-- **Atomic Rollback & Undo:** Supports atomic rollback of DOM modifications (via `DOM.setOuterHTML`) and CSS style modifications (via `CSS.setStyleTexts`).
+- **Best-Effort Undo Snapshots:** Supports best-effort rollback of DOM modifications (via `DOM.setOuterHTML`) and CSS style modifications (via `CSS.setStyleTexts`) with honest failure reporting.
 - **XML Content Quarantine:** External web content and tool outputs are demarcated inside `<untrusted_external_content>` XML tags before presentation to the LLM to neutralize indirect prompt injection attacks.
 - **Zero-Network Code Runner Sandbox:** In-page JavaScript runs in an isolated iframe with a strict Content Security Policy (`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'`) and neutralized network APIs (`fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `Image`, `Worker`).
-- **Universal ESC Kill-Switch:** Pressing the `Escape` key in either the side panel or on the active webpage immediately aborts active reasoning streams, cancels sub-agents, and detaches the debugger.
+- **ESC Kill-Switch:** Pressing the `Escape` key in either the side panel or on the active webpage immediately aborts active reasoning streams, cancels sub-agents, and detaches the debugger (does not intercept keystrokes while browser focus is in the omnibox/address bar or native browser chrome).
 - **Hard Action Loop Breaker:** The ReAct engine automatically halts and returns an informative diagnostic message when 4 consecutive identical actions are dispatched without state progression.
 - **CostGuard Budget Ceilings:** Enforces configurable per-task token limits and daily dollar caps with dynamic per-model pricing rates and character-based fallback estimation.
 
@@ -250,9 +250,9 @@ npm run build
 - **Zero-Network Code Runner Sandbox (SEC-02):** Restrictive meta CSP (`default-src 'none'`) and neutralized outbound networking.
 - **XSS-Free In-Page Telemetry (SEC-03):** Eliminated `innerHTML` in floating pill and ghost cursor in favor of `textContent`.
 - **Hardened CDP Policy & Tier Bypass Lockdown (SEC-05):** Forbade `file:`, `javascript:`, `blob:`, UNC schemes, and restricted `Runtime.evaluate` bypass strictly to known internal read-only calls.
-- **Atomic Rollback & Honest Undo (COR-01):** Implemented genuine CSS style rollbacks via `CSS.setStyleTexts` and honest diagnostics.
+- **Best-Effort Undo Snapshots (COR-01):** Implemented genuine CSS style rollbacks via `CSS.setStyleTexts` and honest diagnostics.
 - **CDP Truncation Cap (COR-02):** Enforced 500 KB result cap with informative truncation markers.
-- **Universal ESC Kill-Switch (COR-03):** Immediate stop path bound to Escape key in both side panel and active webpage content script.
+- **ESC Kill-Switch (COR-03):** Immediate stop path bound to Escape key in both side panel and active webpage content script (does not intercept while focus is in native browser chrome/omnibox).
 - **Exhaustive XML Content Quarantine (SEC-04):** Verified `<untrusted_external_content>` wrapping across all 63 external/DOM tools.
 - **Dynamic CostGuard Pricing (COR-04):** Per-model token rates separating input/output tokens with character fallback estimation.
 - **Hard Action Loop Breaker (REL-03):** Circuit breaker that terminates loops when 4 consecutive identical actions repeat.

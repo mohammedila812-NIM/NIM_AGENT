@@ -52,7 +52,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const automationEvents = [
     { tag: 'Grounding', target: 'store.nvidia.com/cart', detail: 'Identified 6 form fields with numeric tags' },
-    { tag: 'Form Fill', target: 'Checkout Shipping', detail: 'Atomic fill_form applied with verified values' },
+    { tag: 'Form Fill', target: 'Checkout Shipping', detail: 'Automated fill_form applied with verified values' },
     { tag: 'Watch Mode', target: 'RTX 4090 Inventory', detail: 'Scheduled background check every 15 min' }
   ];
 
@@ -224,11 +224,11 @@ document.addEventListener('DOMContentLoaded', () => {
       label: 'Interactive DOM Grounding & Form Automation',
       icon: 'zap',
       color: '#df6b48',
-      title: 'Atomic Multi-Field Form Completion',
-      body: 'Assigns clean numerical element IDs to interactive inputs, buttons, and dropdowns. Fills complex multi-input forms atomically with verification before submitting.',
+      title: 'Multi-Field Form Automation',
+      body: 'Assigns clean numerical element IDs to interactive inputs, buttons, and dropdowns. Fills complex multi-input forms with verification before submitting.',
       steps: [
         'Numerical element tagging on interactive DOM nodes',
-        'Atomic multi-field form completion (fill_form)',
+        'Multi-field form completion (fill_form)',
         'Human-In-The-Loop confirmation gates for checkouts'
       ]
     },
