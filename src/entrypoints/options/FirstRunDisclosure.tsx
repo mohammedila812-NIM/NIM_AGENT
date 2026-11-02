@@ -10,7 +10,7 @@ export const FirstRunDisclosure: React.FC<FirstRunDisclosureProps> = ({ onAcknow
     <div className="max-w-2xl mx-auto bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-6 text-slate-200">
       <div className="flex items-center gap-3 border-b border-slate-800 pb-4">
         <div className="w-10 h-10 rounded-xl bg-brand-500/20 text-brand-400 flex items-center justify-center font-bold text-lg border border-brand-500/30">
-          N
+          <Shield className="w-5 h-5 text-brand-400" />
         </div>
         <div>
           <h2 className="text-base font-bold text-slate-100">NIM Agent — Data Privacy & Architecture Disclosure</h2>
