@@ -1,4 +1,18 @@
 import { appendSecurityEvent } from '../security/audit-log';
+export {
+  getModelPricing,
+  calculateTokenCost,
+  DEFAULT_CONSERVATIVE_PRICING,
+  type ModelPricing,
+} from '../llm/model-registry';
+
+/**
+ * Estimates token count from character count when LLM provider returns no usage object.
+ * Fallback baseline: 1 token ≈ 4 characters.
+ */
+export function estimateTokenCountFromChars(charCount: number): number {
+  return Math.max(1, Math.ceil(charCount / 4));
+}
 
 export interface CostLimits {
   perTaskTokens: number; // default 50,000

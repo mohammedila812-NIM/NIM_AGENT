@@ -1,6 +1,98 @@
 import type { ProviderConfig } from './types';
 import { chatCompletion } from './client';
 
+export interface ModelPricing {
+  inputPerMillion: number;
+  outputPerMillion: number;
+}
+
+/**
+ * Clearly-labelled conservative fallback pricing for unknown models ($3.00/M input, $15.00/M output).
+ * Matches flagship tier (Claude 3.5 Sonnet / GPT-4o class) to prevent cost overruns on unmetered models.
+ */
+export const DEFAULT_CONSERVATIVE_PRICING: ModelPricing = {
+  inputPerMillion: 3.0,
+  outputPerMillion: 15.0,
+};
+
+export function getModelPricing(modelId: string, providerId?: string): ModelPricing {
+  const lower = modelId.toLowerCase();
+  const prov = providerId?.toLowerCase() || '';
+
+  // 1. Local zero-cost compute (Ollama, Chrome AI, local models)
+  if (prov === 'ollama' || prov === 'chrome-ai' || lower.includes('ollama') || lower.includes('local')) {
+    return { inputPerMillion: 0, outputPerMillion: 0 };
+  }
+
+  // 2. DeepSeek
+  if (lower.includes('deepseek-r1')) {
+    return { inputPerMillion: 0.55, outputPerMillion: 2.19 };
+  }
+  if (lower.includes('deepseek')) {
+    return { inputPerMillion: 0.27, outputPerMillion: 1.1 };
+  }
+
+  // 3. Anthropic Claude
+  if (lower.includes('claude-3-5-sonnet') || lower.includes('claude-3-7-sonnet') || lower.includes('claude-sonnet')) {
+    return { inputPerMillion: 3.0, outputPerMillion: 15.0 };
+  }
+  if (lower.includes('claude-3-haiku') || lower.includes('claude-haiku')) {
+    return { inputPerMillion: 0.8, outputPerMillion: 4.0 };
+  }
+  if (lower.includes('claude-3-opus') || lower.includes('claude-opus')) {
+    return { inputPerMillion: 15.0, outputPerMillion: 75.0 };
+  }
+
+  // 4. Google Gemini
+  if (lower.includes('gemini-2.0-flash') || lower.includes('gemini-1.5-flash')) {
+    return { inputPerMillion: 0.1, outputPerMillion: 0.4 };
+  }
+  if (lower.includes('gemini-1.5-pro') || lower.includes('gemini-pro')) {
+    return { inputPerMillion: 1.25, outputPerMillion: 5.0 };
+  }
+
+  // 5. OpenAI
+  if (lower.includes('gpt-4o-mini')) {
+    return { inputPerMillion: 0.15, outputPerMillion: 0.6 };
+  }
+  if (lower.includes('gpt-4o')) {
+    return { inputPerMillion: 2.5, outputPerMillion: 10.0 };
+  }
+  if (lower.includes('o1') || lower.includes('o3')) {
+    return { inputPerMillion: 15.0, outputPerMillion: 60.0 };
+  }
+
+  // 6. NVIDIA NIM / Meta Llama
+  if (lower.includes('llama-3.2-11b') || lower.includes('llama-3.2-3b') || lower.includes('llama-3.2-1b')) {
+    return { inputPerMillion: 0.35, outputPerMillion: 0.35 };
+  }
+  if (lower.includes('llama-3.3-70b') || lower.includes('llama-3.1-70b')) {
+    return { inputPerMillion: 0.88, outputPerMillion: 0.88 };
+  }
+  if (lower.includes('llama-3.1-405b')) {
+    return { inputPerMillion: 3.0, outputPerMillion: 3.0 };
+  }
+  if (lower.includes('nemotron')) {
+    return { inputPerMillion: 0.88, outputPerMillion: 0.88 };
+  }
+  if (lower.includes('qwen2.5-72b') || lower.includes('qwen-72b')) {
+    return { inputPerMillion: 0.9, outputPerMillion: 0.9 };
+  }
+
+  // Conservative default for unknown models
+  return DEFAULT_CONSERVATIVE_PRICING;
+}
+
+export function calculateTokenCost(
+  inputTokens: number,
+  outputTokens: number,
+  pricing: ModelPricing,
+): number {
+  const inputCost = (inputTokens / 1_000_000) * pricing.inputPerMillion;
+  const outputCost = (outputTokens / 1_000_000) * pricing.outputPerMillion;
+  return inputCost + outputCost;
+}
+
 export interface DiscoveredModel {
   id: string;
   contextLength: number;
@@ -8,6 +100,7 @@ export interface DiscoveredModel {
   supportsVision: boolean;
   isAgentTuned: boolean;
   providerLabel: string;
+  pricing?: ModelPricing;
 }
 
 interface ModelsApiModel {
@@ -66,6 +159,7 @@ export async function discoverModels(config: ProviderConfig): Promise<Discovered
     supportsVision: m.capabilities?.vision ?? inferVisionSupport(m.id),
     isAgentTuned: inferAgentTuned(m.id),
     providerLabel: config.label,
+    pricing: getModelPricing(m.id, config.id),
   }));
 }
 

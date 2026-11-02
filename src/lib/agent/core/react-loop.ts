@@ -10,7 +10,13 @@ import { CHAT_SYSTEM_PROMPT, AGENT_SYSTEM_PROMPT, classifyIntent, formatToolResu
 import { AGENT_TOOLS, validateToolCall } from '../tools';
 import { InjectionDetectedError } from '../quarantine';
 import { validateAction } from '../action-validator';
-import { checkBudget, recordUsage } from '../cost-guard';
+import {
+  checkBudget,
+  recordUsage,
+  getModelPricing,
+  calculateTokenCost,
+  estimateTokenCountFromChars,
+} from '../cost-guard';
 import { saveCheckpoint, deleteCheckpoint, type AgentCheckpoint } from '../checkpoint';
 import { compressIfNeeded, estimateTokens } from '../memory';
 import { appendSecurityEvent } from '../../security/audit-log';
@@ -257,9 +263,11 @@ export class ReActLoopController {
       // 2. Cost Guard check before LLM call
       if (!this.budgetOverride) {
         const estimatedTokens = estimateTokens(transcript) + 1000;
+        const pricing = getModelPricing(this.config.model.id, this.config.providerConfig.id);
+        const costPerMillion = Math.max(pricing.inputPerMillion, pricing.outputPerMillion);
         const budgetCheck = await checkBudget(
           estimatedTokens,
-          0.5,
+          costPerMillion,
           this.config.costLimits,
         );
 
@@ -388,10 +396,6 @@ export class ReActLoopController {
       const assistantMessage = choice?.message;
       if (!assistantMessage) break;
 
-      if (response.usage) {
-        await recordUsage(response.usage.total_tokens, (response.usage.total_tokens / 1_000_000) * 0.5);
-      }
-
       let rawContent = typeof assistantMessage.content === 'string' ? assistantMessage.content : '';
       let reasoningContent = assistantMessage.reasoning_content || '';
 
@@ -409,6 +413,27 @@ export class ReActLoopController {
 
       const textContent = rawContent;
       const stepReasoning = (reasoningContent || '').trim();
+
+      // CostGuard: Dynamic per-model pricing with character fallback when usage is missing
+      const pricing = getModelPricing(this.config.model.id, this.config.providerConfig.id);
+      let promptTokens: number;
+      let completionTokens: number;
+      let totalTokens: number;
+
+      if (response.usage && response.usage.total_tokens > 0) {
+        promptTokens = response.usage.prompt_tokens ?? Math.ceil(response.usage.total_tokens * 0.75);
+        completionTokens = response.usage.completion_tokens ?? (response.usage.total_tokens - promptTokens);
+        totalTokens = response.usage.total_tokens;
+      } else {
+        const promptChars = JSON.stringify(transcript).length;
+        const responseChars = (rawContent || '').length + (reasoningContent || '').length;
+        promptTokens = estimateTokenCountFromChars(promptChars);
+        completionTokens = estimateTokenCountFromChars(responseChars);
+        totalTokens = promptTokens + completionTokens;
+      }
+
+      const stepCostUsd = calculateTokenCost(promptTokens, completionTokens, pricing);
+      await recordUsage(totalTokens, stepCostUsd);
 
       // Inline Tool Extraction
       let toolCalls = assistantMessage.tool_calls;

@@ -10,12 +10,21 @@ import { webSearch } from './tools/web-search';
 import { chatCompletion } from '../llm/client';
 import type { ProviderConfig } from '../llm/types';
 import type { DiscoveredModel } from '../llm/model-registry';
+import {
+  checkBudget,
+  recordUsage,
+  getModelPricing,
+  calculateTokenCost,
+  estimateTokenCountFromChars,
+  type CostLimits,
+} from './cost-guard';
 
 export interface DeepResearchConfig {
   topic: string;
   durationMinutes: number;
   providerConfig: ProviderConfig;
   model: DiscoveredModel;
+  costLimits?: CostLimits;
   searchConfig?: {
     provider: 'brave' | 'serper' | 'duckduckgo';
     apiKey?: string;
@@ -285,6 +294,13 @@ ${findings.trim()}
   /** Ask LLM to generate exploratory sub-queries */
   private async generateSubQueries(topic: string): Promise<string[]> {
     try {
+      const pricing = getModelPricing(this.config.model.id, this.config.providerConfig.id);
+      const costPerMillion = Math.max(pricing.inputPerMillion, pricing.outputPerMillion);
+      const budget = await checkBudget(500, costPerMillion, this.config.costLimits);
+      if (!budget.allowed) {
+        return [topic, `${topic} analysis`, `${topic} benchmarks`];
+      }
+
       const res = await chatCompletion(this.config.providerConfig, {
         model: this.config.model.id,
         messages: [
@@ -296,6 +312,23 @@ ${findings.trim()}
         ],
         temperature: 0.2,
       });
+
+      let promptTokens: number;
+      let completionTokens: number;
+      let totalTokens: number;
+      if (res.usage && res.usage.total_tokens > 0) {
+        promptTokens = res.usage.prompt_tokens ?? Math.ceil(res.usage.total_tokens * 0.75);
+        completionTokens = res.usage.completion_tokens ?? (res.usage.total_tokens - promptTokens);
+        totalTokens = res.usage.total_tokens;
+      } else {
+        const promptChars = topic.length + 300;
+        const responseChars = (res.choices[0]?.message?.content || '').length;
+        promptTokens = estimateTokenCountFromChars(promptChars);
+        completionTokens = estimateTokenCountFromChars(responseChars);
+        totalTokens = promptTokens + completionTokens;
+      }
+      const costUsd = calculateTokenCost(promptTokens, completionTokens, pricing);
+      await recordUsage(totalTokens, costUsd).catch(() => {});
 
       const lines = (res.choices[0]?.message?.content || '')
         .split('\n')
@@ -394,12 +427,35 @@ Guidelines:
 - Avoid vague introductory fluff.
 - Use bullet points with bold keywords.`;
 
+    const pricing = getModelPricing(this.config.model.id, this.config.providerConfig.id);
+    const costPerMillion = Math.max(pricing.inputPerMillion, pricing.outputPerMillion);
+    const estimatedTokens = Math.ceil(prompt.length / 4) + 500;
+    const budget = await checkBudget(estimatedTokens, costPerMillion, this.config.costLimits);
+    if (!budget.allowed) {
+      return `[Budget limit reached: extraction skipped for ${title}]`;
+    }
+
     const res = await chatCompletion(this.config.providerConfig, {
       model: this.config.model.id,
       messages: [{ role: 'user', content: prompt }],
       temperature: 0.1,
       max_tokens: 500,
     });
+
+    let promptTokens: number;
+    let completionTokens: number;
+    let totalTokens: number;
+    if (res.usage && res.usage.total_tokens > 0) {
+      promptTokens = res.usage.prompt_tokens ?? Math.ceil(res.usage.total_tokens * 0.75);
+      completionTokens = res.usage.completion_tokens ?? (res.usage.total_tokens - promptTokens);
+      totalTokens = res.usage.total_tokens;
+    } else {
+      promptTokens = estimateTokenCountFromChars(prompt.length);
+      completionTokens = estimateTokenCountFromChars((res.choices[0]?.message?.content || '').length);
+      totalTokens = promptTokens + completionTokens;
+    }
+    const costUsd = calculateTokenCost(promptTokens, completionTokens, pricing);
+    await recordUsage(totalTokens, costUsd).catch(() => {});
 
     return res.choices[0]?.message?.content || '';
   }
@@ -422,12 +478,35 @@ Generate the report in GitHub-flavored Markdown with the following structure:
 ## 4. Industry Impact & Future Outlook
 ## 5. Verified Citation Index (List all sources consulted with URLs)`;
 
+    const pricing = getModelPricing(this.config.model.id, this.config.providerConfig.id);
+    const costPerMillion = Math.max(pricing.inputPerMillion, pricing.outputPerMillion);
+    const estimatedTokens = Math.ceil(prompt.length / 4) + 2500;
+    const budget = await checkBudget(estimatedTokens, costPerMillion, this.config.costLimits);
+    if (!budget.allowed) {
+      return `# 📑 Executive Dossier: ${this.config.topic}\n\n*Budget limit reached before final report generation. Review accumulated notes in ${this.liveNotesPath}.*`;
+    }
+
     const res = await chatCompletion(this.config.providerConfig, {
       model: this.config.model.id,
       messages: [{ role: 'user', content: prompt }],
       temperature: 0.2,
       max_tokens: 2500,
     });
+
+    let promptTokens: number;
+    let completionTokens: number;
+    let totalTokens: number;
+    if (res.usage && res.usage.total_tokens > 0) {
+      promptTokens = res.usage.prompt_tokens ?? Math.ceil(res.usage.total_tokens * 0.75);
+      completionTokens = res.usage.completion_tokens ?? (res.usage.total_tokens - promptTokens);
+      totalTokens = res.usage.total_tokens;
+    } else {
+      promptTokens = estimateTokenCountFromChars(prompt.length);
+      completionTokens = estimateTokenCountFromChars((res.choices[0]?.message?.content || '').length);
+      totalTokens = promptTokens + completionTokens;
+    }
+    const costUsd = calculateTokenCost(promptTokens, completionTokens, pricing);
+    await recordUsage(totalTokens, costUsd).catch(() => {});
 
     return res.choices[0]?.message?.content || '# Executive Dossier\n\nResearch concluded.';
   }

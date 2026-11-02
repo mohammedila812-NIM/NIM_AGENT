@@ -37,7 +37,14 @@ import {
 } from '../devtools/tools';
 import { AGENT_TOOLS } from '../tools';
 import { wrapUntrustedContent } from '../prompts';
-import { recordWorkerUsage, checkBudget } from '../cost-guard';
+import {
+  recordWorkerUsage,
+  checkBudget,
+  recordUsage,
+  getModelPricing,
+  calculateTokenCost,
+  estimateTokenCountFromChars,
+} from '../cost-guard';
 
 export interface SpecialistRunnerCallbacks {
   onProgress?: (job: SpecialistJobState, step: number, status: string, detail?: string) => void;
@@ -119,7 +126,9 @@ export class SpecialistRunner {
 
         // 1. Budget check
         const { costLimits } = (await chrome.storage.local.get(['costLimits'])) as { costLimits?: import('../cost-guard').CostLimits };
-        const budget = await checkBudget(1500, 1.0, costLimits);
+        const pricing = getModelPricing(this.job.modelId, this.providerConfig.id);
+        const costPerMillion = Math.max(pricing.inputPerMillion, pricing.outputPerMillion);
+        const budget = await checkBudget(1500, costPerMillion, costLimits);
         if (!budget.allowed) {
           return this.createFinalReport(
             'budget',
@@ -175,11 +184,6 @@ export class SpecialistRunner {
           continue;
         }
 
-        if (response.usage) {
-          this.totalTokensUsed += response.usage.total_tokens;
-          recordWorkerUsage(actor, response.usage.total_tokens);
-        }
-
         const choice = response.choices[0];
         if (!choice?.message) {
           consecutiveErrors++;
@@ -189,6 +193,28 @@ export class SpecialistRunner {
 
         const rawContent = choice.message.content || '';
         const cleanContent = stripThinkingBlocks(rawContent);
+
+        // CostGuard tracking: dynamic model pricing and fallback to character estimation
+        let promptTokens: number;
+        let completionTokens: number;
+        let totalTokens: number;
+
+        if (response.usage && response.usage.total_tokens > 0) {
+          promptTokens = response.usage.prompt_tokens ?? Math.ceil(response.usage.total_tokens * 0.75);
+          completionTokens = response.usage.completion_tokens ?? (response.usage.total_tokens - promptTokens);
+          totalTokens = response.usage.total_tokens;
+        } else {
+          const promptChars = JSON.stringify(this.transcript).length;
+          const responseChars = rawContent.length;
+          promptTokens = estimateTokenCountFromChars(promptChars);
+          completionTokens = estimateTokenCountFromChars(responseChars);
+          totalTokens = promptTokens + completionTokens;
+        }
+
+        const stepCostUsd = calculateTokenCost(promptTokens, completionTokens, pricing);
+        this.totalTokensUsed += totalTokens;
+        recordWorkerUsage(actor, totalTokens);
+        await recordUsage(totalTokens, stepCostUsd);
 
         // 4. Handle Native Tool Calling vs JSON Action Protocol
         const nativeToolCalls = choice.message.tool_calls;
