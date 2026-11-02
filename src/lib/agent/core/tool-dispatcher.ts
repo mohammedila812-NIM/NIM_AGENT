@@ -98,6 +98,49 @@ export interface ToolExecutionContext {
   autoSnapshotAfterAction: (tabId: number) => Promise<string>;
 }
 
+export const MAX_TOOL_RESULT_CHARS = 30_000;
+
+/**
+ * Enforces a strict per-tool result cap (~30,000 chars / ~7.5k tokens) to prevent
+ * any single tool from overflowing the LLM transcript context window.
+ * Preserves [IMAGE_DATA:...] prefixes and valid XML <untrusted_external_content> enclosure.
+ */
+export function enforceResultCap(text: string, _toolName?: string): string {
+  if (text.length <= MAX_TOOL_RESULT_CHARS) {
+    return text;
+  }
+
+  let imagePrefix = '';
+  let content = text;
+  if (content.startsWith('[IMAGE_DATA:') && content.includes(']')) {
+    const endIdx = content.indexOf(']');
+    imagePrefix = content.slice(0, endIdx + 1) + ' ';
+    content = content.slice(endIdx + 1).trim();
+  }
+
+  if (content.length <= MAX_TOOL_RESULT_CHARS) {
+    return `${imagePrefix}${content}`;
+  }
+
+  const excess = content.length - MAX_TOOL_RESULT_CHARS;
+  const diagnostic = `\n\n[truncated ${excess} chars — use a more specific selector, smaller page range, or pagination]`;
+
+  const openTagMatch = content.match(/^<untrusted_external_content[^>]*>/);
+  const hasCloseTag = content.endsWith('</untrusted_external_content>');
+
+  if (openTagMatch && hasCloseTag) {
+    const openTag = openTagMatch[0];
+    const closeTag = '</untrusted_external_content>';
+    const inner = content.slice(openTag.length, content.length - closeTag.length);
+    const innerExcess = inner.length - (MAX_TOOL_RESULT_CHARS - openTag.length - closeTag.length);
+    const innerDiagnostic = `\n\n[truncated ${innerExcess > 0 ? innerExcess : excess} chars — use a more specific selector, smaller page range, or pagination]`;
+    const truncatedInner = inner.slice(0, Math.max(0, MAX_TOOL_RESULT_CHARS - openTag.length - closeTag.length - innerDiagnostic.length));
+    return `${imagePrefix}${openTag}${truncatedInner}${innerDiagnostic}\n${closeTag}`;
+  }
+
+  return `${imagePrefix}${content.slice(0, MAX_TOOL_RESULT_CHARS)}${diagnostic}`;
+}
+
 export class ToolDispatcher {
   public async execute(
     tool: ValidatedToolCall,
@@ -116,6 +159,11 @@ export class ToolDispatcher {
       !result.includes('<untrusted_external_content')
     ) {
       result = wrapUntrustedContent(result, `tool:${tool.tool}`);
+    }
+
+    // COR-02: Enforce per-tool transcript result cap to prevent context window explosion
+    if (typeof result === 'string') {
+      result = enforceResultCap(result, tool.tool);
     }
 
     return result;

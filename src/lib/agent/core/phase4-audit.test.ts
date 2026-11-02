@@ -8,6 +8,7 @@ import { hostMatchesAny } from '../sentinel/host-matcher';
 import { JSDOM } from 'jsdom';
 import * as clientModule from '../../llm/client';
 import { ReActLoopController } from './react-loop';
+import { enforceResultCap, MAX_TOOL_RESULT_CHARS } from './tool-dispatcher';
 
 describe('Phase 4 Security & Dispatcher Audit Suite', () => {
   describe('Finding 19: Strong Element Fingerprinting & TOCTOU Integrity', () => {
@@ -240,6 +241,40 @@ describe('Phase 4 Security & Dispatcher Audit Suite', () => {
       const agentStepCalls = chatSpy.mock.calls.filter((c) => Boolean(c[1]?.tools));
       expect(agentStepCalls).toHaveLength(4);
       chatSpy.mockRestore();
+    });
+  });
+
+  describe('Finding COR-02 Follow-up: 30k Character Tool Result Cap', () => {
+    it('leaves results under 30,000 chars untouched', () => {
+      const shortStr = 'A'.repeat(5000);
+      expect(enforceResultCap(shortStr)).toBe(shortStr);
+    });
+
+    it('truncates results over 30,000 chars with diagnostic guidance marker', () => {
+      const longStr = 'B'.repeat(50000);
+      const capped = enforceResultCap(longStr);
+      expect(capped).toContain('[truncated 20000 chars — use a more specific selector, smaller page range, or pagination]');
+      expect(capped.length).toBeLessThan(35000);
+    });
+
+    it('preserves valid XML quarantine enclosure when truncating untrusted content', () => {
+      const inner = 'Data payload '.repeat(3000); // ~39,000 chars
+      const quarantined = `<untrusted_external_content source="https://test.com">\n${inner}\n</untrusted_external_content>`;
+      const capped = enforceResultCap(quarantined);
+
+      expect(capped.startsWith('<untrusted_external_content source="https://test.com">')).toBe(true);
+      expect(capped.endsWith('</untrusted_external_content>')).toBe(true);
+      expect(capped).toContain('use a more specific selector, smaller page range, or pagination');
+      expect(capped.length).toBeLessThanOrEqual(MAX_TOOL_RESULT_CHARS + 500);
+    });
+
+    it('preserves [IMAGE_DATA:...] prefix when truncating multimodal outputs', () => {
+      const longText = 'Desc: '.repeat(7000); // ~42,000 chars
+      const multimodal = `[IMAGE_DATA:data:image/jpeg;base64,mockdata123] ${longText}`;
+      const capped = enforceResultCap(multimodal);
+
+      expect(capped.startsWith('[IMAGE_DATA:data:image/jpeg;base64,mockdata123] ')).toBe(true);
+      expect(capped).toContain('use a more specific selector, smaller page range, or pagination');
     });
   });
 });
