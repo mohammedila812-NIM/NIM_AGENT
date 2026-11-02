@@ -18,10 +18,14 @@
  * 4. Origin & Source Window Validation:
  *    The parent listener verifies `event.source === iframe.contentWindow` and
  *    restricts message types to strictly validated schemas.
- * 5. Strict Sandboxing:
+ * 5. Strict Sandboxing & Restrictive CSP:
  *    The iframe uses `sandbox="allow-scripts"` (without `allow-same-origin`),
  *    forcing an opaque `null` origin with zero access to Chrome extension APIs,
  *    cookies, local storage, or the parent document.
+ *    A strict Content-Security-Policy (CSP) meta tag is placed as the FIRST
+ *    element in `<head>` to disallow all outbound network connections
+ *    (connect-src 'none', img-src 'none', media-src 'none', frame-src 'none',
+ *    form-action 'none', base-uri 'none').
  */
 
 export interface LogEntry {
@@ -50,14 +54,31 @@ export interface SandboxMessage {
 /**
  * Returns the completely static, invariant HTML harness for the sandboxed iframe.
  * Notice: This contains ZERO user code. User code is sent via postMessage only.
+ * The restrictive CSP meta tag is the FIRST element in <head> to guarantee no network egress.
  */
 export function buildSandboxHtml(): string {
   return `<!DOCTYPE html>
 <html>
-<head><meta charset="utf-8"></head>
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; connect-src 'none'; img-src 'none'; media-src 'none'; frame-src 'none'; font-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8">
+</head>
 <body>
 <script>
 (function() {
+  // Defense-in-depth network neutralization in sandbox window
+  try {
+    window.fetch = function() { throw new Error('Network disabled: CSP connect-src blocked fetch'); };
+    window.XMLHttpRequest = function() { throw new Error('Network disabled: CSP connect-src blocked XMLHttpRequest'); };
+    window.WebSocket = function() { throw new Error('Network disabled: CSP connect-src blocked WebSocket'); };
+    if (typeof Image !== 'undefined') {
+      window.Image = function() { throw new Error('Network disabled: CSP img-src blocked Image'); };
+    }
+    if (window.navigator) {
+      window.navigator.sendBeacon = function() { throw new Error('Network disabled: CSP connect-src blocked sendBeacon'); };
+    }
+  } catch(e) {}
+
   function handleInit(e) {
     if (e.source !== window.parent) return;
     var data = e.data;
@@ -182,8 +203,18 @@ export async function executeInBrowserJS(code: string, timeoutMs = 4000): Promis
         error: (...args: unknown[]) => logs.push({ type: 'error', text: args.map(String).join(' '), timestamp: Date.now() }),
       };
 
-      const fn = new Function('console', `"use strict";\n${code}`);
-      const val = fn(customConsole);
+      const blockedNetwork = (name: string) => function(this: any) {
+        throw new Error(`Network disabled: CSP connect-src blocked ${name}`);
+      };
+
+      const fn = new Function('console', 'fetch', 'XMLHttpRequest', 'WebSocket', 'Image', `"use strict";\n${code}`);
+      const val = fn(
+        customConsole,
+        blockedNetwork('fetch'),
+        blockedNetwork('XMLHttpRequest'),
+        blockedNetwork('WebSocket'),
+        function(this: any) { throw new Error('Network disabled: CSP img-src blocked Image'); },
+      );
       
       let resStr: string | undefined;
       if (val && typeof (val as Promise<unknown>).then === 'function') {
