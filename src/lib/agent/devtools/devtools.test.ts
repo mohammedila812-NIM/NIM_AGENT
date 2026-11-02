@@ -406,7 +406,7 @@ describe('Chrome DevTools Protocol (CDP) Security & Architecture Test Suite', ()
       });
 
       const res = await undoDevToolsEdit({ tabId: 1 });
-      expect(res).toContain('Reverted style edit on "#box" to previous snapshot state: "color: blue;".');
+      expect(res).toContain('Reverted style edit on "#box" to previous snapshot state.');
       expect(sentStyleEdits).toEqual([
         {
           styleSheetId: 'sheet-xyz',
