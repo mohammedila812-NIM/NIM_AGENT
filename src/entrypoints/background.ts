@@ -217,6 +217,16 @@ export default defineBackground(() => {
       if (message.taskId) {
         void specialistRegistry.cancelAllForTask(message.taskId);
       }
+      else {
+        void specialistRegistry.cancelAllRunningJobs();
+      }
+      broadcast({ type: 'TASK_STATUS', taskId: message.taskId || '', status: 'paused' });
+      chrome.tabs.query({ active: true, currentWindow: true }).then(([activeTab]) => {
+        if (activeTab?.id) {
+          chrome.tabs.sendMessage(activeTab.id, { type: 'SET_AGENT_ACTIVE_STATE', active: false }).catch(() => {});
+          void fxRemovePill(activeTab.id);
+        }
+      }).catch(() => {});
       sendResponse({ status: 'stopped' });
       return true;
     }
@@ -577,6 +587,7 @@ async function handleAgentStart(
         // Update in-page floating status pill on active tab
         chrome.tabs.query({ active: true, currentWindow: true }).then(([activeTab]) => {
           if (activeTab?.id) {
+            chrome.tabs.sendMessage(activeTab.id, { type: 'SET_AGENT_ACTIVE_STATE', active: !result, taskId }).catch(() => {});
             void fxUpdatePill(activeTab.id, {
               stepNumber,
               tool: tool?.tool || 'reasoning',
@@ -598,6 +609,7 @@ async function handleAgentStart(
         if (status === 'done' || status === 'error' || status === 'paused') {
           chrome.tabs.query({ active: true, currentWindow: true }).then(([activeTab]) => {
             if (activeTab?.id) {
+              chrome.tabs.sendMessage(activeTab.id, { type: 'SET_AGENT_ACTIVE_STATE', active: false }).catch(() => {});
               void fxRemovePill(activeTab.id);
             }
           }).catch(() => {});

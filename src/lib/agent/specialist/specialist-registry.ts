@@ -277,6 +277,21 @@ class SpecialistRegistry {
   /**
    * Cancels all specialist jobs for a given parent task (on stop/abort).
    */
+  /**
+   * Cancels all currently running or pending specialist jobs across all tasks.
+   */
+  async cancelAllRunningJobs(): Promise<void> {
+    const all = await chrome.storage.session.get(null);
+    const jobs: SpecialistJobState[] = Object.entries(all)
+      .filter(([k]) => k.startsWith(JOB_SESSION_KEY_PREFIX))
+      .map(([, v]) => v as SpecialistJobState);
+    for (const j of jobs) {
+      if (j.status === 'running' || j.status === 'pending') {
+        await this.cancelJob(j.id);
+      }
+    }
+  }
+
   async cancelAllForTask(parentTaskId: string): Promise<void> {
     const jobs = await this.listJobsForTask(parentTaskId);
     for (const j of jobs) {

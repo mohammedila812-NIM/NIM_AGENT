@@ -263,13 +263,26 @@ export default function App() {
   };
 
   const handleStopTask = () => {
-    if (activeTaskId) {
-      chrome.runtime.sendMessage({ type: 'AGENT_STOP', taskId: activeTaskId });
+    if (activeTaskId || taskStatus === 'running') {
+      chrome.runtime.sendMessage({ type: 'AGENT_STOP', taskId: activeTaskId || undefined });
       setActiveTaskId(null);
       setTaskStatus('paused');
       setAgentSteps(prev => prev.map(s => s.status === 'running' ? { ...s, status: 'error' } : s));
     }
   };
+
+  // ESC Kill-Switch (COR-03): Global Escape listener in sidepanel
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && (activeTaskId || taskStatus === 'running')) {
+        e.preventDefault();
+        handleStopTask();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeTaskId, taskStatus]);
 
   const handleHITLResponse = (approved: boolean) => {
     if (portRef.current && activeTaskId) {

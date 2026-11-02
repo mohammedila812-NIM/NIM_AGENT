@@ -5,6 +5,51 @@ import { typeIntoElement } from '../lib/agent/tools/typer';
 import { scrollPage } from '../lib/agent/tools/scroller';
 import { renderHighlight } from '../lib/overlay/mount';
 
+// ── In-Page ESC Kill-Switch State & Logic (COR-03) ───────────────────────────
+
+let isAgentTaskActive = false;
+let activeTaskId: string | null = null;
+
+export function getAgentTaskActive(): boolean {
+  return isAgentTaskActive;
+}
+
+export function setAgentTaskActive(active: boolean, taskId: string | null = null): void {
+  isAgentTaskActive = active;
+  activeTaskId = taskId;
+}
+
+/**
+ * Global Escape keydown handler on the page (COR-03).
+ * Intercepts Escape and triggers AGENT_STOP while (and ONLY while) an agent task
+ * is actively running on this page. Does NOT interfere with normal page Escape handling
+ * when no agent task is active.
+ */
+export function handlePageEscapeKeyDown(e: KeyboardEvent): boolean {
+  const pillExists = typeof document !== 'undefined' && Boolean(document.getElementById('nim-ambient-pill'));
+  if (e.key === 'Escape' && (isAgentTaskActive || pillExists)) {
+    e.preventDefault();
+    e.stopPropagation();
+    isAgentTaskActive = false;
+    try {
+      if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+        chrome.runtime.sendMessage({ type: 'AGENT_STOP', taskId: activeTaskId ?? undefined });
+      }
+    } catch {
+      // Context might be invalidated
+    }
+    return true; // handled and cancelled
+  }
+  return false; // ignored, permitted to pass to page
+}
+
+export function installEscKillSwitch(): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const listener = (e: KeyboardEvent) => handlePageEscapeKeyDown(e);
+  window.addEventListener('keydown', listener, true); // capturing phase to intercept before page listeners
+  return () => window.removeEventListener('keydown', listener, true);
+}
+
 /**
  * Canonical Content Script Kernel (content.ts)
  *
@@ -14,6 +59,8 @@ import { renderHighlight } from '../lib/overlay/mount';
 export default defineContentScript({
   matches: ['<all_urls>'],
   main() {
+    installEscKillSwitch();
+
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // Security: Only accept messages from our own extension background worker
       if (sender.id !== chrome.runtime.id) {
@@ -29,7 +76,15 @@ export default defineContentScript({
         direction?: 'up' | 'down' | 'to_element';
         pixels?: number;
         selector?: string;
+        active?: boolean;
+        taskId?: string;
       };
+
+      if (msg.type === 'SET_AGENT_ACTIVE_STATE') {
+        setAgentTaskActive(Boolean(msg.active), msg.taskId ?? null);
+        sendResponse({ success: true, active: isAgentTaskActive });
+        return true;
+      }
 
       if (msg.type === 'PING') {
         sendResponse({ type: 'PONG', alive: true, url: window.location.href, title: document.title });
