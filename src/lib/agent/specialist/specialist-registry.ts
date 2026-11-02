@@ -10,7 +10,6 @@ import {
   type SpecialistRole,
   type SpecialistJobState,
   type SpecialistReport,
-  type SpecialistSettings,
   computeEffectiveSpecialistTier,
 } from './types';
 import { tabLockManager } from './tab-lock';
@@ -100,8 +99,8 @@ class SpecialistRegistry {
     const roleConfig = settings.roles?.[params.role];
     const activeProviderId = (localSettings.activeProviderId as string) || 'nim-cloud';
 
-    let providerId = roleConfig?.providerId?.trim() || activeProviderId;
-    let modelId = roleConfig?.modelId?.trim() || 'meta/llama-3.3-70b-instruct';
+    const providerId = roleConfig?.providerId?.trim() || activeProviderId;
+    const modelId = roleConfig?.modelId?.trim() || 'meta/llama-3.3-70b-instruct';
     let apiKey = roleConfig?.apiKey?.trim() || '';
 
     // Enforce cross-provider setting

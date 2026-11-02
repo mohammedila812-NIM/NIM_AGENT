@@ -3,7 +3,6 @@ import {
   isMethodAllowedForTier,
   isForbiddenCDPMethod,
   isDevToolsBlockedUrl,
-  FORBIDDEN_CDP_PATTERNS,
   getDevToolsSessionTier,
   setDevToolsSessionTier,
 } from './policy';

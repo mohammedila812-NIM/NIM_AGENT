@@ -11,8 +11,6 @@ import { stripThinkingBlocks, parseSpecialistAction } from './json-action-protoc
 import { specialistRegistry } from './specialist-registry';
 import {
   delegateToSpecialist,
-  checkSpecialist,
-  awaitSpecialist,
   cancelSpecialist,
   rollbackSpecialistEdits,
 } from './tools';

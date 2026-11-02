@@ -20,7 +20,7 @@ describe('Phase 3 Sentinel Watcher Tests', () => {
   });
 
   function runInIsolatedContext(
-    fn: Function,
+    fn: (...args: any[]) => any,
     args: any[],
     options: { url?: string; html?: string; chromeMock?: any } = {}
   ) {

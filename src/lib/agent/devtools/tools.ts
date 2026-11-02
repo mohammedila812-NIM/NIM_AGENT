@@ -6,10 +6,10 @@
  * redaction, size caps, and untrusted wrapping.
  */
 
-import { cdpSession, computePayloadHash } from './cdp-session';
-import { type DevToolsTier, getDevToolsSessionTier, setDevToolsSessionTier } from './policy';
+import { cdpSession } from './cdp-session';
+import { type DevToolsTier, getDevToolsSessionTier } from './policy';
 import { wrapUntrustedContent } from '../prompts';
-import { redactString, redactObject } from '../../security/redact';
+import { redactString } from '../../security/redact';
 import { isSensitiveFieldName, isDestructiveAction } from '../security-patterns';
 
 const MAX_OUTPUT_CHARS = 10_000;
@@ -96,7 +96,7 @@ export async function inspectElement(
 
 export async function readConsole(
   ctx: DevToolsToolContext,
-  params: { level?: 'error' | 'warning' | 'log' | 'all' } = {},
+  _params: { level?: 'error' | 'warning' | 'log' | 'all' } = {},
 ): Promise<string> {
   const autoErr = verifyAutonomousTier('T0', ctx.isAutonomous);
   if (autoErr) return autoErr;

@@ -223,7 +223,7 @@ describe('Sentinel Change Detector Engine', () => {
     });
 
     function runInIsolatedContext(
-      fn: Function,
+      fn: (...args: any[]) => any,
       args: any[],
       options: {
         url?: string;

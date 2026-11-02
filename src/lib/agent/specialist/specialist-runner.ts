@@ -17,7 +17,6 @@ import {
   SPECIALIST_CDP_TOOLS,
 } from './types';
 import { stripThinkingBlocks, parseSpecialistAction } from './json-action-protocol';
-import { cdpSession } from '../devtools/cdp-session';
 import { isDevToolsBlockedUrl } from '../devtools/policy';
 import {
   inspectElement,

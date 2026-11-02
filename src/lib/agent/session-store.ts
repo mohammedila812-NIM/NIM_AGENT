@@ -1,4 +1,4 @@
-import { listTasks, type StoredTask } from '../storage/tasks';
+import { type StoredTask } from '../storage/tasks';
 
 /**
  * Session Store — Two-Tier On-Demand Session Recall

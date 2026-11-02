@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { extractNumericPrice } from './watch-engine';
 import { executeCreateWatch, executeListWatches, executeDeleteWatch } from './tools/watch-tools';
-import { listWatches, deleteWatch } from '../storage/watch';
+import { listWatches } from '../storage/watch';
 
 describe('Watch Engine & Tools', () => {
   it('extracts numeric prices from various currency strings', () => {

@@ -298,7 +298,7 @@ export async function executeMacro(
         ['click_element', 'type_text', 'select_option', 'press_key'].includes(action.tool)
       ) {
         // Resolve Target (Deterministic first, Self-Heal fallback)
-        let resolved = await resolveTargetInPage(tabId, targetParam, action.targetLabel);
+        const resolved = await resolveTargetInPage(tabId, targetParam, action.targetLabel);
 
         if (!resolved.resolvedTarget) {
           // Self-Healing Fallback

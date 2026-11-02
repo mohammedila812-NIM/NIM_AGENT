@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isValidMessage, MessageSchema } from './protocol';
+import { isValidMessage } from './protocol';
 
 describe('Message Protocol Validation', () => {
   it('validates a correct AGENT_START message', () => {

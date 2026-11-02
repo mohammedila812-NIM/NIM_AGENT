@@ -2,7 +2,7 @@
  * Phase 3 Tests — Knowledge Graph & Swarm Coordinator
  * All pure-function tests (no real IndexedDB or Chrome APIs)
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { decomposeResearchTopic } from '../agent/swarm/coordinator';
 import {
   executeKnowledgeGraphQuery,

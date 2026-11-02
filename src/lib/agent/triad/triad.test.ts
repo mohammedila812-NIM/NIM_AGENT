@@ -3,9 +3,8 @@
  * Tests the Planner helpers, Validator delta logic, and Reflector fallback chooser.
  * All tests run in jsdom (no real chrome APIs needed for the pure functions).
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
-  planMilestones,
   getActiveMilestone,
   completeMilestone,
   failMilestone,

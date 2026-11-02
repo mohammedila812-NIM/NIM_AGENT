@@ -17,7 +17,7 @@ import {
   removeCaptchaHUDWorker,
 } from '../triad/spotlight';
 
-function evaluateInIsolatedContext(fn: Function, args: unknown[], initialHtml = '<!DOCTYPE html><html><head><title>Test</title></head><body><div id="root">Root</div></body></html>') {
+function evaluateInIsolatedContext(fn: (...args: any[]) => any, args: unknown[], initialHtml = '<!DOCTYPE html><html><head><title>Test</title></head><body><div id="root">Root</div></body></html>') {
   const dom = new JSDOM(initialHtml, {
     url: 'https://example.com/app',
     runScripts: 'dangerously',
