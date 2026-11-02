@@ -3,7 +3,7 @@
 [![CI](https://github.com/mohammedila812-NIM/NIM_AGENT/actions/workflows/ci.yml/badge.svg)](https://github.com/mohammedila812-NIM/NIM_AGENT/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-1.5.0-df6b48?style=flat-square)](https://github.com/mohammedila812-NIM/NIM_AGENT/releases)
 [![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?style=flat-square&logo=google-chrome)](https://developer.chrome.com/docs/extensions/mv3/intro/)
-[![Tests Passing](https://img.shields.io/badge/Vitest-331%2F331%20Passing-brightgreen?style=flat-square&logo=vitest)](https://vitest.dev)
+[![Tests Passing](https://img.shields.io/badge/Vitest-364%2F364%20Passing-brightgreen?style=flat-square&logo=vitest)](https://vitest.dev)
 [![E2E Tests](https://img.shields.io/badge/Playwright-E2E%20Verified-45ba4b?style=flat-square&logo=playwright)](https://playwright.dev)
 [![TypeScript](https://img.shields.io/badge/typescript-5.5%2B-blue?style=flat-square&logo=typescript)](https://www.typescriptlang.org)
 [![Zero Telemetry](https://img.shields.io/badge/Privacy-Zero%20Telemetry%20%7C%20100%25%20Local-success?style=flat-square&logo=shield)](LICENSE)
@@ -31,7 +31,7 @@ Unlike Python-heavy frameworks or cloud-hosted agent services that require exter
 
 ## 📊 Competitive Matrix: How NIM Agent Compares
 
-| Feature / Capability | **NIM Agent** (v1.4.2) | **Browser-Use** | **Stagehand** | **MultiOn** |
+| Feature / Capability | **NIM Agent** (v1.5.0) | **Browser-Use** | **Stagehand** | **MultiOn** |
 | :--- | :---: | :---: | :---: | :---: |
 | **Runtime Architecture** | **In-Browser MV3 Extension** (Zero Backend) | Python CLI / Local Daemon | Node.js / Playwright SDK | Cloud Service / SaaS API |
 | **Installation Friction** | **1-Click Unpack / Load Extension** | Requires Python, Poetry, Chromium | Requires Node.js script setup | API Key + Cloud Account |
@@ -44,7 +44,31 @@ Unlike Python-heavy frameworks or cloud-hosted agent services that require exter
 | **Sandboxed Code Execution** | ✅ **Nonce-Isolated Iframe Runner** | ❌ Arbitrary host execution | ❌ Not supported | ❌ Remote containers |
 | **Timed Deep Web Research** | ✅ **Multi-tab autonomous synthesis** | ⚠️ Script-driven | ❌ Manual workflow | ⚠️ Limited autonomous crawl |
 | **Local Offline LLMs** | ✅ **Ollama (`localhost:11434`)** | ✅ Ollama supported | ⚠️ Requires configuration | ❌ Cloud only |
-| **Telemetry & Privacy** | 🔒 **Zero Telemetry / 100% Local** | 🔒 Local | 🔒 Local | ❌ Transmitted to cloud |
+| **Telemetry & Privacy** | 🔒 **Zero Telemetry / Direct Transit** | 🔒 Local | 🔒 Local | ❌ Transmitted to cloud |
+
+---
+
+## 🔒 Privacy & Security Model
+
+NIM Agent is engineered around strict fail-closed boundaries, process isolation, and honest data accountability:
+
+- **Zero Extension Telemetry:** The extension contains zero tracking analytics, zero telemetry beacons, and zero third-party event logging.
+- **Data Transit Boundary:** 
+  - When configured with a cloud LLM provider (NVIDIA NIM, Google Gemini, OpenAI, Groq, Anthropic), page text excerpts, interactive DOM summaries, and screenshots required to execute instructions are transmitted directly over HTTPS to that provider's API.
+  - When configured with local **Ollama** (`http://localhost:11434`), 100% of reasoning and data stays entirely on your local machine with zero external network transit.
+- **Credential Storage:** API keys and provider tokens are stored locally in `chrome.storage.local`. They are protected by Chromium's process isolation and extension security sandbox (not cryptographic encryption). They are never accessible to visited web pages or other extensions.
+- **DevTools Protocol (CDP) Guardrails:** Chrome DevTools Protocol access is restricted to a centralized chokepoint (`cdp-session.ts`) with Capability Tiers:
+  - **T0 (Read-Only):** DOM inspection, console logs, accessibility trees.
+  - **T1 (Storage Reads):** Cache and local storage inspection.
+  - **T2 (Live DOM Mutations):** Style editing and DOM mutations with automated undo snapshots.
+  - **T3 (Evaluation):** Script evaluation guarded by TOCTOU payload-hash Human-In-The-Loop approvals.
+  - Dangerous protocols (`chrome:`, `file:`, `javascript:`, `blob:`, UNC paths) and forbidden method families (`Browser.*`, `Target.*`) are strictly blocked fail-closed.
+- **Atomic Rollback & Undo:** Supports atomic rollback of DOM modifications (via `DOM.setOuterHTML`) and CSS style modifications (via `CSS.setStyleTexts`).
+- **XML Content Quarantine:** External web content and tool outputs are demarcated inside `<untrusted_external_content>` XML tags before presentation to the LLM to neutralize indirect prompt injection attacks.
+- **Zero-Network Code Runner Sandbox:** In-page JavaScript runs in an isolated iframe with a strict Content Security Policy (`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'`) and neutralized network APIs (`fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `Image`, `Worker`).
+- **Universal ESC Kill-Switch:** Pressing the `Escape` key in either the side panel or on the active webpage immediately aborts active reasoning streams, cancels sub-agents, and detaches the debugger.
+- **Hard Action Loop Breaker:** The ReAct engine automatically halts and returns an informative diagnostic message when 4 consecutive identical actions are dispatched without state progression.
+- **CostGuard Budget Ceilings:** Enforces configurable per-task token limits and daily dollar caps with dynamic per-model pricing rates and character-based fallback estimation.
 
 ---
 
@@ -202,7 +226,7 @@ To defend against indirect prompt injection attacks embedded in untrusted web pa
 NIM Agent maintains an uncompromising quality and regression suite:
 
 ```bash
-# Run Vitest unit & integration test suite (205 tests across 34 files)
+# Run Vitest unit & integration test suite (364 tests across 45 files)
 npm test
 
 # Run Playwright End-to-End browser extension tests (6 passed)
@@ -222,7 +246,19 @@ npm run build
 
 ## 📋 Release History
 
-### v1.4.2 — Open-Source Superpowers & Architectural Decomposition *(Current)*
+### v1.5.0 — Security Hardening, Honesty & Reliability *(Current)*
+- **Zero-Network Code Runner Sandbox (SEC-02):** Restrictive meta CSP (`default-src 'none'`) and neutralized outbound networking.
+- **XSS-Free In-Page Telemetry (SEC-03):** Eliminated `innerHTML` in floating pill and ghost cursor in favor of `textContent`.
+- **Hardened CDP Policy & Tier Bypass Lockdown (SEC-05):** Forbade `file:`, `javascript:`, `blob:`, UNC schemes, and restricted `Runtime.evaluate` bypass strictly to known internal read-only calls.
+- **Atomic Rollback & Honest Undo (COR-01):** Implemented genuine CSS style rollbacks via `CSS.setStyleTexts` and honest diagnostics.
+- **CDP Truncation Cap (COR-02):** Enforced 500 KB result cap with informative truncation markers.
+- **Universal ESC Kill-Switch (COR-03):** Immediate stop path bound to Escape key in both side panel and active webpage content script.
+- **Exhaustive XML Content Quarantine (SEC-04):** Verified `<untrusted_external_content>` wrapping across all 63 external/DOM tools.
+- **Dynamic CostGuard Pricing (COR-04):** Per-model token rates separating input/output tokens with character fallback estimation.
+- **Hard Action Loop Breaker (REL-03):** Circuit breaker that terminates loops when 4 consecutive identical actions repeat.
+- **Lint Cleanup & Code Hygiene (COD-02):** Zero lint errors across entire codebase.
+
+### v1.4.2 — Open-Source Superpowers & Architectural Decomposition
 - **Prompt-to-Playwright Generator:** 1-click export of agent traces to clean TypeScript/Python Playwright test scripts.
 - **AI Whisper Voice Dictation & Audio Briefings:** Reliable speech-to-text with zero Chrome network issues.
 - **Short-Form Reels Autopilot:** In-page zero-API watcher for continuous video progression.

@@ -2,6 +2,22 @@
 
 All notable changes to NIM Agent are documented here.
 
+## v1.5.0 — 2026-11-02
+
+### 🛡️ Phase 2 Batch A: Security, Correctness, and Architectural Hardening
+
+- **Code Runner CSP Sandbox (SEC-02):** Enforced a zero-network Content Security Policy meta tag (`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'`) and neutralized network primitives (`fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `Image`, `Worker`) in the sandbox iframe.
+- **XSS Elimination in Page Effects (SEC-03):** Eliminated all unescaped `innerHTML` assignments in the in-page floating status pill and ghost cursor intent badges; built all dynamic HUD elements with `document.createElement()` and `textContent`.
+- **CDP Capability Tier & Scheme Lock (SEC-05):** Forbade `file:`, `javascript:`, `blob:`, and UNC paths from DevTools attachment; locked `Runtime.evaluate` tier bypass behind a strict `internalReadOnly` check restricted to known safe expressions so arbitrary agent or LLM expressions can never bypass T0/T1 restrictions.
+- **Atomic Rollback & Honest Undo (COR-01):** Implemented genuine CSS style rollbacks using `CSS.setStyleTexts` alongside existing `DOM.setOuterHTML` rollbacks, with honest diagnostic failure reporting.
+- **CDP Result Size Cap & Truncation (COR-02):** Enforced 500 KB (`MAX_RESULT_BYTES`) truncation on DevTools Protocol results with informative agent truncation markers instead of throwing unexpected exceptions.
+- **Universal ESC Kill-Switch (COR-03):** Bound the Escape key in both the side panel and active page content script (active only during running agent tasks) to immediately abort active reasoning streams, cancel sub-agents, and detach the Chrome debugger.
+- **Comprehensive XML Content Quarantine (SEC-04):** Verified and enforced `<untrusted_external_content>` demarcation across all 63 external/DOM tools. Added automated registry exhaustiveness tests and resolved inverted `(source, content)` parameters in `trimAndWrap` and `specialist-runner.ts`.
+- **Dynamic CostGuard Token Pricing (COR-04):** Replaced static $0.50/M pricing with per-model dynamic rates separating input and output token pricing, with character-based fallback estimation for providers returning no token usage. Wired CostGuard budget checks and usage recording into Deep Research sessions and Specialist sub-agents.
+- **Hard Action Loop Breaker (REL-03):** Enforced an automatic circuit breaker that halts the ReAct agent loop and returns an informative diagnostic message when 4 consecutive identical actions are dispatched without state progression.
+- **Lint Cleanup & Code Hygiene (COD-02):** Resolved all `@typescript-eslint/ban-types` errors and pruned dead imports and variables across the test and production codebase.
+- **Documentation & Claim Honesty (DOC-01 / DOC-02):** Synchronized version 1.5.0, updated passing test counts (364 tests across 45 files), clarified storage sandboxing in `chrome.storage.local`, and articulated the exact privacy and transit boundaries in the README.
+
 ## v1.4.1 — 2026-10-04
 
 ### 🛡️ Basic Features Reinforcement — Indestructible Browser Actuation
