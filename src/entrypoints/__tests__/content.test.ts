@@ -4,7 +4,7 @@ import {
   setAgentTaskActive,
   getAgentTaskActive,
   installEscKillSwitch,
-} from './content';
+} from '../content';
 
 describe('In-Page ESC Kill-Switch (COR-03)', () => {
   beforeEach(() => {
