@@ -4,7 +4,7 @@ import {
   Globe, Search, FileText, MousePointer, Keyboard,
   ArrowUpDown, Camera, Loader2, ChevronDown, ChevronRight,
   Zap, Layers, Table, ExternalLink, Sparkles, List, Clock, History, CheckSquare,
-  Download, Code2, Bookmark, Bell, Eye, PlayCircle, Database, FolderPlus, FileCode,
+  Download, Code2, Bookmark, Bell, Eye, EyeOff, PlayCircle, Database, FolderPlus, FileCode,
   Brain, Network, Share2, PlusCircle, Settings, AlertTriangle, Cpu, BellRing,
   Mic, MicOff, Volume2, VolumeX, Bot, RotateCcw,
 } from 'lucide-react';
@@ -12,6 +12,7 @@ import { MarkdownMessage } from './MarkdownMessage';
 import { inferVisionSupport, formatEstimatedCost } from '../../../lib/llm/model-registry';
 import { VoiceDictation, AudioBriefing, VoiceRecorder, transcribeAudio } from '../../../lib/voice/speech';
 import { cancelSpecialist, rollbackSpecialistEdits } from '../../../lib/agent/specialist/tools';
+import { isTabIncognito } from '../../../lib/security/incognito';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -495,6 +496,23 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [micStatus, setMicStatus] = useState<string | null>(null);
   const [interimText, setInterimText] = useState<string>('');
+  const [isIncognito, setIsIncognito] = useState(false);
+
+  useEffect(() => {
+    const checkIncog = async () => {
+      try {
+        const incog = await isTabIncognito();
+        setIsIncognito(incog);
+      } catch {
+        // ignore
+      }
+    };
+    void checkIncog();
+    if (typeof chrome !== 'undefined' && chrome.tabs?.onActivated) {
+      chrome.tabs.onActivated.addListener(checkIncog);
+      return () => chrome.tabs.onActivated.removeListener(checkIncog);
+    }
+  }, []);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const dictationRef = useRef<VoiceDictation>(new VoiceDictation());
   const recorderRef = useRef<VoiceRecorder>(new VoiceRecorder());
@@ -669,6 +687,15 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           <span>{formatEstimatedCost(costState.todayCostUsd)}</span>
         </div>
       </div>
+
+      {/* Incognito Notice Banner */}
+      {isIncognito && (
+        <div className="bg-purple-950/90 border-b border-purple-500/50 px-3 py-1.5 text-xs text-purple-200 flex items-center gap-2">
+          <EyeOff className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+          <span className="font-semibold text-purple-300">Incognito:</span>
+          <span className="text-[11px] text-purple-200/90">Nothing is saved. Memory, notes, logs & file storage are disabled.</span>
+        </div>
+      )}
 
       {/* HITL Confirmation Banner */}
       {taskStatus === 'hitl_waiting' && hitlDetail && (

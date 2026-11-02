@@ -1,3 +1,5 @@
+import { isTabIncognito } from '../security/incognito';
+
 export type TaskStatus = 'queued' | 'running' | 'paused' | 'done' | 'error' | 'hitl_waiting' | 'plan_preview';
 
 export interface StoredTask {
@@ -63,6 +65,9 @@ export async function pruneTasks(): Promise<void> {
 }
 
 export async function saveTask(task: StoredTask): Promise<void> {
+  if (await isTabIncognito()) {
+    return;
+  }
   await chrome.storage.local.set({ [`task:${task.taskId}`]: task });
   // Automatic background eviction to prevent unbounded storage growth
   void pruneTasks().catch(() => {});
@@ -86,6 +91,9 @@ export async function deleteTask(taskId: string): Promise<void> {
 }
 
 export async function saveMacro(macro: Macro): Promise<void> {
+  if (await isTabIncognito()) {
+    throw new Error('Saving macros is strictly disabled in Incognito mode.');
+  }
   await chrome.storage.local.set({ [`macro:${macro.macroId}`]: macro });
   // Prune excess macros if over limit
   const macros = await listMacros();
@@ -121,6 +129,9 @@ export interface ResearchNote {
 }
 
 export async function appendResearchNote(note: Omit<ResearchNote, 'id' | 'timestamp'> & { id?: string; timestamp?: number }): Promise<void> {
+  if (await isTabIncognito()) {
+    return;
+  }
   const r = await chrome.storage.local.get('researchNotes');
   const existing = (r['researchNotes'] as ResearchNote[] | undefined) ?? [];
   const newNote: ResearchNote = {

@@ -6,6 +6,7 @@
  */
 
 import { redactObject } from '../../security/redact';
+import { isTabIncognito } from '../../security/incognito';
 
 export interface DevToolsAuditEntry {
   id: string;
@@ -29,6 +30,9 @@ const MAX_AUDIT_ENTRIES = 200;
 export async function appendDevToolsAudit(entry: Omit<DevToolsAuditEntry, 'id' | 'timestamp' | 'redactedParams'> & {
   params?: unknown;
 }): Promise<void> {
+  if (await isTabIncognito(entry.tabId)) {
+    return;
+  }
   const sanitizedParams = redactObject(entry.params ?? {});
 
   const record: DevToolsAuditEntry = {

@@ -1,5 +1,6 @@
 import type { ChatMessage } from '../llm/types';
 import type { AgentAction } from '../messaging/protocol';
+import { isTabIncognito } from '../security/incognito';
 
 export type CheckpointStatus = 'running' | 'paused' | 'hitl_waiting' | 'plan_preview' | 'done' | 'error';
 
@@ -19,6 +20,9 @@ export interface AgentCheckpoint {
 const PREFIX = 'checkpoint:';
 
 export async function saveCheckpoint(cp: AgentCheckpoint): Promise<void> {
+  if (await isTabIncognito()) {
+    return;
+  }
   await chrome.storage.local.set({ [`${PREFIX}${cp.taskId}`]: { ...cp, timestamp: Date.now() } });
 }
 

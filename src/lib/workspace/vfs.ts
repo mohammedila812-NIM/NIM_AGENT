@@ -4,6 +4,8 @@
  * Provides file & folder CRUD, search, append, tags, and JSON backup/restore.
  */
 
+import { isTabIncognito } from '../security/incognito';
+
 export interface VFSFile {
   id: string;
   path: string;          // e.g. "/research/quantum-computing/notes.md"
@@ -102,6 +104,16 @@ function isIndexedDBAvailable(): boolean {
   }
 }
 
+async function canPersistToIndexedDB(): Promise<boolean> {
+  if (!isIndexedDBAvailable()) return false;
+  try {
+    if (await isTabIncognito()) return false;
+  } catch {
+    // fallback safe
+  }
+  return true;
+}
+
 /** Open or return the IndexedDB database instance */
 function getDB(): Promise<IDBDatabase> {
   if (!isIndexedDBAvailable()) {
@@ -194,7 +206,7 @@ This is your autonomous in-browser desktop and persistent file system.
       updatedAt: Date.now(),
     };
 
-    if (isIndexedDBAvailable()) {
+    if (await canPersistToIndexedDB()) {
       try {
         const db = await getDB();
         await new Promise<void>((resolve, reject) => {
@@ -216,7 +228,7 @@ This is your autonomous in-browser desktop and persistent file system.
   /** Get folder by exact path */
   public async getFolder(path: string): Promise<VFSFolder | null> {
     const norm = normalizePath(path);
-    if (isIndexedDBAvailable()) {
+    if (await canPersistToIndexedDB()) {
       try {
         const db = await getDB();
         return await new Promise<VFSFolder | null>((resolve, reject) => {
@@ -272,7 +284,7 @@ This is your autonomous in-browser desktop and persistent file system.
       metadata: options?.metadata ?? (existing ? existing.metadata : undefined),
     };
 
-    if (isIndexedDBAvailable()) {
+    if (await canPersistToIndexedDB()) {
       try {
         const db = await getDB();
         await new Promise<void>((resolve, reject) => {
@@ -311,7 +323,7 @@ This is your autonomous in-browser desktop and persistent file system.
   /** Read file content and metadata */
   public async readFile(path: string): Promise<VFSFile | null> {
     const norm = normalizePath(path);
-    if (isIndexedDBAvailable()) {
+    if (await canPersistToIndexedDB()) {
       try {
         const db = await getDB();
         return await new Promise<VFSFile | null>((resolve, reject) => {
@@ -343,7 +355,7 @@ This is your autonomous in-browser desktop and persistent file system.
       });
     }
 
-    if (isIndexedDBAvailable()) {
+    if (await canPersistToIndexedDB()) {
       try {
         const db = await getDB();
         await new Promise<void>((resolve, reject) => {
@@ -366,7 +378,7 @@ This is your autonomous in-browser desktop and persistent file system.
   public async listFiles(parentDir?: string, recursive = false): Promise<VFSFile[]> {
     let allFiles: VFSFile[] = [];
 
-    if (isIndexedDBAvailable()) {
+    if (await canPersistToIndexedDB()) {
       try {
         const db = await getDB();
         allFiles = await new Promise<VFSFile[]>((resolve, reject) => {
@@ -400,7 +412,7 @@ This is your autonomous in-browser desktop and persistent file system.
   public async listFolders(parentDir?: string): Promise<VFSFolder[]> {
     let allFolders: VFSFolder[] = [];
 
-    if (isIndexedDBAvailable()) {
+    if (await canPersistToIndexedDB()) {
       try {
         const db = await getDB();
         allFolders = await new Promise<VFSFolder[]>((resolve, reject) => {

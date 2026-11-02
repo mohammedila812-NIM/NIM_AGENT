@@ -23,6 +23,18 @@ const MAX_NODES = 10_000;
 const inMemoryNodes = new Map<string, GraphNode>();
 const inMemoryEdges = new Map<string, GraphEdge>();
 
+import { isTabIncognito } from '../security/incognito';
+
+export async function canPersistGraph(): Promise<boolean> {
+  if (!isIndexedDBAvailable()) return false;
+  try {
+    if (await isTabIncognito()) return false;
+  } catch {
+    // safe fallback
+  }
+  return true;
+}
+
 export function isIndexedDBAvailable(): boolean {
   try {
     return typeof indexedDB !== 'undefined' && indexedDB !== null;
@@ -74,8 +86,8 @@ export interface GraphQueryResult {
 
 // ─── DB Initialization ────────────────────────────────────────────────────────
 
-function openDB(): Promise<IDBDatabase> {
-  if (!isIndexedDBAvailable()) {
+async function openDB(): Promise<IDBDatabase> {
+  if (!(await canPersistGraph())) {
     return Promise.reject(new Error('IndexedDB not available'));
   }
   return new Promise((resolve, reject) => {
@@ -134,7 +146,7 @@ export async function upsertNode(
   const id = makeNodeId(label, type);
   const now = Date.now();
 
-  if (!isIndexedDBAvailable()) {
+  if (!(await canPersistGraph())) {
     if (inMemoryNodes.size >= MAX_NODES && !inMemoryNodes.has(id)) {
       const oldestKey = inMemoryNodes.keys().next().value;
       if (oldestKey) inMemoryNodes.delete(oldestKey);
@@ -209,7 +221,7 @@ export async function upsertEdge(
   const id = makeEdgeId(fromId, relation, toId);
   const now = Date.now();
 
-  if (!isIndexedDBAvailable()) {
+  if (!(await canPersistGraph())) {
     const existing = inMemoryEdges.get(id);
     const edge: GraphEdge = existing
       ? { ...existing, weight: existing.weight + 1, updatedAt: now }
@@ -240,7 +252,7 @@ export async function upsertEdge(
 
 /** Retrieve a single node by id. */
 export async function getNode(id: string): Promise<GraphNode | null> {
-  if (!isIndexedDBAvailable()) {
+  if (!(await canPersistGraph())) {
     return inMemoryNodes.get(id) ?? null;
   }
   const db = await openDB();
@@ -254,7 +266,7 @@ export async function getNode(id: string): Promise<GraphNode | null> {
 
 /** Get all edges where fromId or toId matches the given node id. */
 export async function getEdgesForNode(nodeId: string): Promise<GraphEdge[]> {
-  if (!isIndexedDBAvailable()) {
+  if (!(await canPersistGraph())) {
     return [...inMemoryEdges.values()].filter((e) => e.fromId === nodeId || e.toId === nodeId);
   }
   const db = await openDB();
@@ -288,7 +300,7 @@ export async function getEdgesForNode(nodeId: string): Promise<GraphEdge[]> {
  */
 export async function searchNodes(keyword: string, limit = 20): Promise<GraphNode[]> {
   const lower = keyword.toLowerCase();
-  if (!isIndexedDBAvailable()) {
+  if (!(await canPersistGraph())) {
     const matched = [...inMemoryNodes.values()].filter((node) => {
       const searchable = [
         node.label,
@@ -386,7 +398,7 @@ export async function queryGraph(keyword: string, maxNodes = 10): Promise<GraphQ
 // ─── Storage Stats ────────────────────────────────────────────────────────────
 
 export async function getGraphStats(): Promise<{ nodeCount: number; edgeCount: number }> {
-  if (!isIndexedDBAvailable()) {
+  if (!(await canPersistGraph())) {
     return { nodeCount: inMemoryNodes.size, edgeCount: inMemoryEdges.size };
   }
   const db = await openDB();
@@ -409,7 +421,7 @@ export async function getGraphStats(): Promise<{ nodeCount: number; edgeCount: n
 export async function clearGraph(): Promise<void> {
   inMemoryNodes.clear();
   inMemoryEdges.clear();
-  if (!isIndexedDBAvailable()) return;
+  if (!(await canPersistGraph())) return;
   const db = await openDB();
   await Promise.all([
     new Promise<void>((resolve, reject) => {

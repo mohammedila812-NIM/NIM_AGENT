@@ -7,6 +7,8 @@
  * and scheduled using fractional periodInMinutes in chrome.alarms.
  */
 
+import { isTabIncognito } from '../security/incognito';
+
 export type WatchType = 'element_text' | 'price' | 'dom_selector' | 'macro' | 'llm_condition';
 
 export interface WatchTarget {
@@ -108,6 +110,9 @@ export function alarmName(watchId: string): string {
 }
 
 export async function saveWatch(watch: WatchTarget): Promise<void> {
+  if (await isTabIncognito()) {
+    throw new Error('Persistent watches cannot be created in Incognito mode.');
+  }
   const key = storageKey(watch.watchId);
 
   // Back-compat: if an old persisted record is missing intervalSeconds, derive it from intervalMinutes

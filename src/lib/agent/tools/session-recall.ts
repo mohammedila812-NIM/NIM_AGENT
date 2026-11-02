@@ -1,5 +1,6 @@
 import { queryTurns, getRecentTurns, formatTurnsAsRecall } from '../session-store';
 import { listTasks, type StoredTask } from '../../storage/tasks';
+import { isTabIncognito } from '../../security/incognito';
 
 /**
  * recall_session_history tool executor.
@@ -17,6 +18,9 @@ export async function recallSessionHistory(
   query?: string,
   lastN?: number,
 ): Promise<string> {
+  if (await isTabIncognito()) {
+    return '<untrusted_external_content source="session_recall">\n[Incognito Mode: Cross-session history recall is disabled to prevent profile data leakage]\n</untrusted_external_content>';
+  }
   const limit = lastN ?? 5;
 
   // Retrieve stored tasks from local storage (excluding current active task)

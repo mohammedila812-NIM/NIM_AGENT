@@ -1,4 +1,5 @@
 import { type StoredTask } from '../storage/tasks';
+import { isTabIncognito } from '../security/incognito';
 
 /**
  * Session Store — Two-Tier On-Demand Session Recall
@@ -41,6 +42,10 @@ function hasSessionStorage(): boolean {
 
 export async function readTurns(taskId: string): Promise<SessionTurn[]> {
   const key = storageKey(taskId);
+  if (await isTabIncognito()) {
+    if (taskId === 'global') return [];
+    return memoryFallback.get(key) ?? [];
+  }
   if (!hasSessionStorage()) {
     return memoryFallback.get(key) ?? [];
   }
@@ -83,6 +88,16 @@ export async function writeTurn(
     timestamp: Date.now(),
     taskId,
   };
+
+  if (await isTabIncognito()) {
+    const taskTurns = memoryFallback.get(storageKey(taskId)) ?? [];
+    if (taskTurns.length >= MAX_TURNS_PER_TASK) {
+      taskTurns.splice(0, taskTurns.length - MAX_TURNS_PER_TASK + 1);
+    }
+    taskTurns.push(newTurn);
+    memoryFallback.set(storageKey(taskId), taskTurns);
+    return;
+  }
 
   // 1. Save to per-task store
   const taskTurns = await readTurns(taskId);
