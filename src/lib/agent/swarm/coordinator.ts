@@ -220,11 +220,11 @@ export async function runSwarmWorker(
         messages: [
           {
             role: 'system',
-            content: `You are a data extraction assistant. Given raw scraped content from ${subQuery.url}, extract ONLY the requested information in a clean JSON array or markdown table. Be precise and factual. Do not hallucinate data not present in the content.`,
+            content: 'You are a data extraction assistant. Given raw scraped web content, extract ONLY the requested information in a clean JSON array or markdown table. Be precise and factual. Do not hallucinate data not present in the content.',
           },
           {
             role: 'user',
-            content: `Instruction: ${subQuery.instruction}\nFields to extract: ${subQuery.extractFields.join(', ')}\n\nRaw content:\n${rawData}`,
+            content: `Source URL: ${subQuery.url}\nInstruction: ${subQuery.instruction}\nFields to extract: ${subQuery.extractFields.join(', ')}\n\nRaw content:\n${rawData}`,
           },
         ],
         temperature: 0,

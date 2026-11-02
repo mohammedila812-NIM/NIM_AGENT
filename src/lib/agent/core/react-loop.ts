@@ -229,8 +229,11 @@ export class ReActLoopController {
         this.config.model,
         this.callbacks,
       );
-      if (planContext && transcript[0]?.role === 'system') {
-        transcript[0] = { role: 'system', content: transcript[0].content + planContext };
+      if (planContext) {
+        transcript.splice(1, 0, {
+          role: 'user',
+          content: wrapUntrustedContent(planContext, 'triad_task_plan'),
+        });
       }
     }
 

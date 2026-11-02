@@ -24,11 +24,13 @@ Your primary role is to inspect runtime errors, console exceptions, failed netwo
 Your primary role is to audit the DOM structure, accessibility tree, network performance, and storage state to provide structured architectural findings.`,
   };
 
+  const safeGoal = goal.replace(/[\r\n]+/g, ' ').replace(/[<>"']/g, '').slice(0, 200);
+
   return `${roleDescriptions[role]}
 
 ### 🎯 BOUNDED SCOPE & CONSTRAINTS:
 1. TARGET TAB: You are strictly bound to Tab #${tabId}. You cannot switch tabs, close tabs, or navigate elsewhere.
-2. YOUR GOAL: "${goal}"
+2. YOUR GOAL: "${safeGoal}"
 3. CAPABILITY TIER: ${tier}.
 4. AUTHORIZED TOOLS:
    ${allowedTools.map((t) => `• ${t}`).join('\n   ')}
