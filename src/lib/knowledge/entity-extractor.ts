@@ -18,6 +18,7 @@ import type { ProviderConfig } from '../llm/types';
 import { upsertNode, upsertEdge, type NodeType } from './graph-db';
 import { checkBudget, recordUsage, type CostLimits } from '../agent/cost-guard';
 import { hostMatchesAny } from '../agent/sentinel/host-matcher';
+import { isTabIncognito } from '../security/incognito';
 
 export const SENSITIVE_EXTRACTION_DOMAINS = [
   // Webmail
@@ -119,7 +120,32 @@ export async function extractAndStoreEntities(
   options?: EntityExtractionOptions,
 ): Promise<void> {
   // Finding 25: Skip extraction if explicitly disabled or on sensitive domains
-  if (options?.enabled === false) return;
+  // MEM-02: Passive extraction is DEFAULT OFF. Must be explicitly enabled via options or settings.
+  let isEnabled = options?.enabled === true;
+  if (!isEnabled && options?.enabled === undefined) {
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+        const stored = await chrome.storage.local.get(['enablePassiveExtraction', 'passiveExtractionExcludedDomains']) as {
+          enablePassiveExtraction?: boolean;
+          passiveExtractionExcludedDomains?: string[];
+        };
+        isEnabled = stored.enablePassiveExtraction === true;
+        if (stored.passiveExtractionExcludedDomains && Array.isArray(stored.passiveExtractionExcludedDomains)) {
+          if (sourceUrl.startsWith('http')) {
+            const host = new URL(sourceUrl).hostname.toLowerCase();
+            if (stored.passiveExtractionExcludedDomains.some((d: string) => host.includes(d.toLowerCase()))) {
+              return;
+            }
+          }
+        }
+      }
+    } catch { /* ignore */ }
+  }
+
+  if (!isEnabled) return;
+
+  // MEM-03: Incognito hard stop — zero background persistence in incognito
+  if (await isTabIncognito()) return;
 
   // Sensitive domain protection (webmail, banking, private messaging)
   try {

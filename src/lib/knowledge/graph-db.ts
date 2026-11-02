@@ -19,6 +19,18 @@ const DB_NAME = 'nim-knowledge-graph';
 const DB_VERSION = 1;
 const MAX_NODES = 10_000;
 
+// In-memory fallback for test runners / environments without IndexedDB or incognito
+const inMemoryNodes = new Map<string, GraphNode>();
+const inMemoryEdges = new Map<string, GraphEdge>();
+
+export function isIndexedDBAvailable(): boolean {
+  try {
+    return typeof indexedDB !== 'undefined' && indexedDB !== null;
+  } catch {
+    return false;
+  }
+}
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type NodeType =
@@ -63,6 +75,9 @@ export interface GraphQueryResult {
 // ─── DB Initialization ────────────────────────────────────────────────────────
 
 function openDB(): Promise<IDBDatabase> {
+  if (!isIndexedDBAvailable()) {
+    return Promise.reject(new Error('IndexedDB not available'));
+  }
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
 
@@ -116,10 +131,38 @@ export async function upsertNode(
   attributes: Record<string, string> = {},
   sourceUrl?: string,
 ): Promise<GraphNode> {
-  const db = await openDB();
   const id = makeNodeId(label, type);
   const now = Date.now();
 
+  if (!isIndexedDBAvailable()) {
+    if (inMemoryNodes.size >= MAX_NODES && !inMemoryNodes.has(id)) {
+      const oldestKey = inMemoryNodes.keys().next().value;
+      if (oldestKey) inMemoryNodes.delete(oldestKey);
+    }
+    const existing = inMemoryNodes.get(id);
+    const node: GraphNode = existing
+      ? {
+          ...existing,
+          attributes: { ...existing.attributes, ...attributes },
+          sourceUrl: sourceUrl ?? existing.sourceUrl,
+          seenCount: existing.seenCount + 1,
+          lastSeen: now,
+        }
+      : {
+          id,
+          label,
+          type,
+          attributes,
+          sourceUrl,
+          seenCount: 1,
+          firstSeen: now,
+          lastSeen: now,
+        };
+    inMemoryNodes.set(id, node);
+    return node;
+  }
+
+  const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction('nodes', 'readwrite');
     const store = tx.objectStore('nodes');
@@ -163,10 +206,19 @@ export async function upsertEdge(
   relation: string,
   toId: string,
 ): Promise<GraphEdge> {
-  const db = await openDB();
   const id = makeEdgeId(fromId, relation, toId);
   const now = Date.now();
 
+  if (!isIndexedDBAvailable()) {
+    const existing = inMemoryEdges.get(id);
+    const edge: GraphEdge = existing
+      ? { ...existing, weight: existing.weight + 1, updatedAt: now }
+      : { id, fromId, toId, relation, weight: 1, updatedAt: now };
+    inMemoryEdges.set(id, edge);
+    return edge;
+  }
+
+  const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction('edges', 'readwrite');
     const store = tx.objectStore('edges');
@@ -188,6 +240,9 @@ export async function upsertEdge(
 
 /** Retrieve a single node by id. */
 export async function getNode(id: string): Promise<GraphNode | null> {
+  if (!isIndexedDBAvailable()) {
+    return inMemoryNodes.get(id) ?? null;
+  }
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction('nodes', 'readonly');
@@ -199,6 +254,9 @@ export async function getNode(id: string): Promise<GraphNode | null> {
 
 /** Get all edges where fromId or toId matches the given node id. */
 export async function getEdgesForNode(nodeId: string): Promise<GraphEdge[]> {
+  if (!isIndexedDBAvailable()) {
+    return [...inMemoryEdges.values()].filter((e) => e.fromId === nodeId || e.toId === nodeId);
+  }
   const db = await openDB();
 
   const [fromEdges, toEdges] = await Promise.all([
@@ -229,9 +287,21 @@ export async function getEdgesForNode(nodeId: string): Promise<GraphEdge[]> {
  * Returns up to `limit` most-recently-seen matching nodes.
  */
 export async function searchNodes(keyword: string, limit = 20): Promise<GraphNode[]> {
-  const db = await openDB();
   const lower = keyword.toLowerCase();
+  if (!isIndexedDBAvailable()) {
+    const matched = [...inMemoryNodes.values()].filter((node) => {
+      const searchable = [
+        node.label,
+        node.type,
+        ...Object.values(node.attributes),
+        node.sourceUrl ?? '',
+      ].join(' ').toLowerCase();
+      return searchable.includes(lower);
+    });
+    return matched.sort((a, b) => b.seenCount - a.seenCount).slice(0, limit);
+  }
 
+  const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction('nodes', 'readonly');
     const store = tx.objectStore('nodes');
@@ -296,7 +366,9 @@ export async function queryGraph(keyword: string, maxNodes = 10): Promise<GraphQ
       .slice(0, 4)
       .map(([k, v]) => `${k}: ${v}`)
       .join(', ');
-    lines.push(`• **${node.label}** [${node.type}]${attrs ? ` — ${attrs}` : ''}`);
+    const isUntrusted = node.attributes?.untrusted === 'true';
+    const trustBadge = isUntrusted ? ' [web-derived, unverified]' : '';
+    lines.push(`• **${node.label}** [${node.type}]${trustBadge}${attrs ? ` — ${attrs}` : ''}`);
 
     // Add outgoing relationships
     const nodeEdges = edges.filter(e => e.fromId === node.id);
@@ -314,6 +386,9 @@ export async function queryGraph(keyword: string, maxNodes = 10): Promise<GraphQ
 // ─── Storage Stats ────────────────────────────────────────────────────────────
 
 export async function getGraphStats(): Promise<{ nodeCount: number; edgeCount: number }> {
+  if (!isIndexedDBAvailable()) {
+    return { nodeCount: inMemoryNodes.size, edgeCount: inMemoryEdges.size };
+  }
   const db = await openDB();
   const [nodeCount, edgeCount] = await Promise.all([
     new Promise<number>((resolve, reject) => {
@@ -332,6 +407,9 @@ export async function getGraphStats(): Promise<{ nodeCount: number; edgeCount: n
 
 /** Wipe the entire graph (used in tests or user-initiated reset). */
 export async function clearGraph(): Promise<void> {
+  inMemoryNodes.clear();
+  inMemoryEdges.clear();
+  if (!isIndexedDBAvailable()) return;
   const db = await openDB();
   await Promise.all([
     new Promise<void>((resolve, reject) => {

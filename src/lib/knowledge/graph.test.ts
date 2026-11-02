@@ -181,7 +181,7 @@ describe('Swarm Coordinator — decomposeResearchTopic', () => {
         'https://example.com/tech',
         { id: 'nim', label: 'NIM', baseUrl: 'https://api.nvidia.com', apiKey: 'key' },
         'meta/llama-3.1-8b-instruct',
-        { costLimits: { perTaskTokens: 0, perDayTokens: 0, perDayUsd: 0 } },
+        { enabled: true, costLimits: { perTaskTokens: 0, perDayTokens: 0, perDayUsd: 0 } },
       );
 
       expect(chatSpy).not.toHaveBeenCalled();

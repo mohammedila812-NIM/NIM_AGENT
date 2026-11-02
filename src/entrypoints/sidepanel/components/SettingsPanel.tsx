@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Settings, Key, Globe, Cpu, DollarSign, Save, Check, RefreshCw, Shield, AlertTriangle, Sparkles, Eye, EyeOff, Zap, Wrench, Download, Power, Bot, Code2 } from 'lucide-react';
+import { Key, Globe, Cpu, DollarSign, Save, Check, RefreshCw, Shield, AlertTriangle, Sparkles, Eye, EyeOff, Zap, Wrench, Download, Power, Bot, Code2, Network, Trash2 } from 'lucide-react';
 import { PROVIDER_PRESETS } from '../../../lib/llm/providers';
 import { saveProviderKeys, loadProviderKeys, saveWorkerConfig, loadWorkerConfig, saveSpecialistSettings, loadSpecialistSettings } from '../../../lib/storage/secure';
 import { discoverModels, sortModelsForDisplay, isChatModel, inferVisionSupport, type DiscoveredModel } from '../../../lib/llm/model-registry';
 import { DEFAULT_LIMITS, resetDailyCounters, type CostLimits } from '../../../lib/agent/cost-guard';
 import { exportDevToolsAuditLogJson } from '../../../lib/agent/devtools/audit-log';
 import { DEFAULT_SPECIALIST_SETTINGS, type SpecialistSettings } from '../../../lib/agent/specialist/types';
+import { getGraphStats, clearGraph } from '../../../lib/knowledge/graph-db';
 
 export const PROVIDER_DEFAULT_MODELS: Record<string, string> = {
   'nim-cloud':  'meta/llama-3.2-11b-vision-instruct',
@@ -44,6 +45,9 @@ export const SettingsPanel: React.FC = () => {
 
   // Specialist Delegation configuration
   const [specialistSettings, setSpecialistSettings] = useState<SpecialistSettings>(DEFAULT_SPECIALIST_SETTINGS);
+  const [enablePassiveExtraction, setEnablePassiveExtraction] = useState(false);
+  const [graphStats, setGraphStats] = useState<{ nodeCount: number; edgeCount: number }>({ nodeCount: 0, edgeCount: 0 });
+  const [clearSuccess, setClearSuccess] = useState(false);
 
   useEffect(() => {
     void loadSettings();
@@ -58,6 +62,7 @@ export const SettingsPanel: React.FC = () => {
       'costLimits',
       'devtoolsEnabled',
       'devtoolsMaxTier',
+      'enablePassiveExtraction',
     ])) as {
       activeProviderId?: string;
       customBaseUrl?: string;
@@ -66,10 +71,16 @@ export const SettingsPanel: React.FC = () => {
       costLimits?: CostLimits;
       devtoolsEnabled?: boolean;
       devtoolsMaxTier?: string;
+      enablePassiveExtraction?: boolean;
     };
 
     if (local.devtoolsEnabled !== undefined) setDevtoolsEnabled(local.devtoolsEnabled);
     if (local.devtoolsMaxTier) setDevtoolsMaxTier(local.devtoolsMaxTier);
+    if (local.enablePassiveExtraction !== undefined) setEnablePassiveExtraction(local.enablePassiveExtraction);
+    try {
+      const stats = await getGraphStats();
+      setGraphStats(stats);
+    } catch { /* ignore */ }
 
     const pId = local.activeProviderId || 'nim-cloud';
     setProviderId(pId);
@@ -233,10 +244,22 @@ export const SettingsPanel: React.FC = () => {
       costLimits,
       devtoolsEnabled,
       devtoolsMaxTier,
+      enablePassiveExtraction,
     });
 
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 2500);
+  };
+
+  const handleClearGraph = async () => {
+    try {
+      await clearGraph();
+      setGraphStats({ nodeCount: 0, edgeCount: 0 });
+      setClearSuccess(true);
+      setTimeout(() => setClearSuccess(false), 2500);
+    } catch (e) {
+      console.error('Failed to clear graph:', e);
+    }
   };
 
   const handleToggleDevTools = async (checked: boolean) => {
@@ -1037,6 +1060,48 @@ export const SettingsPanel: React.FC = () => {
               </div>
             </label>
           </div>
+        </div>
+      </div>
+
+            {/* Knowledge Graph & Memory */}
+      <div className="space-y-3 p-3 bg-slate-950/60 border border-slate-800 rounded-xl">
+        <div className="flex items-center gap-2">
+          <Network className="w-4 h-4 text-purple-400" />
+          <h3 className="font-semibold text-slate-200">Knowledge Graph & Memory</h3>
+        </div>
+        <p className="text-[11px] text-slate-400 leading-relaxed">
+          NIM AGENT maintains an on-device knowledge graph for cross-turn context. All web-extracted nodes are quarantined as untrusted and unverified.
+        </p>
+
+        <div className="pt-1">
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={enablePassiveExtraction}
+              onChange={(e) => setEnablePassiveExtraction(e.target.checked)}
+              className="mt-0.5 rounded bg-slate-800 border-slate-700 text-brand-500 focus:ring-brand-500"
+            />
+            <div>
+              <span className="font-semibold text-xs text-slate-200">Enable Passive Entity Extraction</span>
+              <p className="text-[10px] text-slate-400 leading-tight mt-0.5">
+                Automatically extracts entities from visited pages into your local graph. (Default: OFF for security).
+              </p>
+            </div>
+          </label>
+        </div>
+
+        <div className="pt-2 flex items-center justify-between border-t border-slate-800/80">
+          <div className="text-[11px] text-slate-400 font-mono">
+            Graph: {graphStats.nodeCount} nodes, {graphStats.edgeCount} edges
+          </div>
+          <button
+            type="button"
+            onClick={() => { void handleClearGraph(); }}
+            className="px-2.5 py-1 text-[11px] bg-red-950/40 hover:bg-red-900/60 border border-red-800/60 text-red-300 rounded-lg flex items-center gap-1.5 transition"
+          >
+            <Trash2 className="w-3.5 h-3.5 text-red-400" />
+            {clearSuccess ? 'Graph Cleared!' : 'Clear Graph'}
+          </button>
         </div>
       </div>
 
