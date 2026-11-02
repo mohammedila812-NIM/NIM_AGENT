@@ -318,6 +318,129 @@ describe('Chrome DevTools Protocol (CDP) Security & Architecture Test Suite', ()
       // No more undo snapshots
       expect(cdpSession.popUndoSnapshot(1)).toBeUndefined();
     });
+
+    it('returns honest message when no undo snapshots exist', async () => {
+      const res = await undoDevToolsEdit({ tabId: 1 });
+      expect(res).toBe('No previous DevTools edits found to undo on this tab.');
+    });
+
+    it('honestly reports when HTML target element is not found during undo', async () => {
+      cdpSession.pushUndoSnapshot({
+        id: '2',
+        tabId: 1,
+        timestamp: Date.now(),
+        type: 'html',
+        target: '#missing',
+        previousValue: '<div>orig</div>',
+        method: 'DOM.setOuterHTML',
+      });
+
+      const spy = vi.spyOn(chrome.debugger, 'sendCommand').mockImplementation(async (_target, method) => {
+        if (method === 'DOM.getDocument') return { root: { nodeId: 1 } };
+        if (method === 'DOM.querySelector') return { nodeId: 0 };
+        return {};
+      });
+
+      const res = await undoDevToolsEdit({ tabId: 1 });
+      expect(res).toContain('Failed to undo HTML edit');
+      expect(res).toContain('element "#missing" not found in DOM');
+      spy.mockRestore();
+    });
+
+    it('successfully rolls back HTML edits via DOM.setOuterHTML', async () => {
+      cdpSession.pushUndoSnapshot({
+        id: '3',
+        tabId: 1,
+        timestamp: Date.now(),
+        type: 'html',
+        target: '#btn',
+        previousValue: '<button>Old</button>',
+        method: 'DOM.setOuterHTML',
+      });
+
+      let sentOuterHTML: unknown = null;
+      const spy = vi.spyOn(chrome.debugger, 'sendCommand').mockImplementation(async (_target, method, params: any) => {
+        if (method === 'DOM.getDocument') return { root: { nodeId: 1 } };
+        if (method === 'DOM.querySelector') return { nodeId: 42 };
+        if (method === 'DOM.setOuterHTML') {
+          sentOuterHTML = params?.outerHTML;
+          return {};
+        }
+        return {};
+      });
+
+      const res = await undoDevToolsEdit({ tabId: 1 });
+      expect(res).toContain('Reverted outerHTML on "#btn" to previous snapshot state.');
+      expect(sentOuterHTML).toBe('<button>Old</button>');
+      spy.mockRestore();
+    });
+
+    it('successfully rolls back style edits via CSS.setStyleTexts', async () => {
+      cdpSession.pushUndoSnapshot({
+        id: '4',
+        tabId: 1,
+        timestamp: Date.now(),
+        type: 'style',
+        target: '#box',
+        previousValue: 'color: blue;',
+        method: 'CSS.setStyleTexts',
+      });
+
+      let sentStyleEdits: unknown = null;
+      const spy = vi.spyOn(chrome.debugger, 'sendCommand').mockImplementation(async (_target, method, params: any) => {
+        if (method === 'DOM.getDocument') return { root: { nodeId: 1 } };
+        if (method === 'DOM.querySelector') return { nodeId: 55 };
+        if (method === 'CSS.getInlineStylesForNode') {
+          return {
+            inlineStyle: {
+              styleSheetId: 'sheet-xyz',
+              range: { startLine: 0, startColumn: 0, endLine: 0, endColumn: 12 },
+              cssText: 'color: red;',
+            },
+          };
+        }
+        if (method === 'CSS.setStyleTexts') {
+          sentStyleEdits = params?.edits;
+          return {};
+        }
+        return {};
+      });
+
+      const res = await undoDevToolsEdit({ tabId: 1 });
+      expect(res).toContain('Reverted style edit on "#box" to previous snapshot state: "color: blue;".');
+      expect(sentStyleEdits).toEqual([
+        {
+          styleSheetId: 'sheet-xyz',
+          range: { startLine: 0, startColumn: 0, endLine: 0, endColumn: 12 },
+          text: 'color: blue;',
+        },
+      ]);
+      spy.mockRestore();
+    });
+
+    it('honestly reports when element or inline stylesheet is missing for style undo', async () => {
+      cdpSession.pushUndoSnapshot({
+        id: '5',
+        tabId: 1,
+        timestamp: Date.now(),
+        type: 'style',
+        target: '#no-style',
+        previousValue: 'margin: 0;',
+        method: 'CSS.setStyleTexts',
+      });
+
+      const spy = vi.spyOn(chrome.debugger, 'sendCommand').mockImplementation(async (_target, method) => {
+        if (method === 'DOM.getDocument') return { root: { nodeId: 1 } };
+        if (method === 'DOM.querySelector') return { nodeId: 99 };
+        if (method === 'CSS.getInlineStylesForNode') return {}; // No inline style sheet
+        return {};
+      });
+
+      const res = await undoDevToolsEdit({ tabId: 1 });
+      expect(res).toContain('Failed to undo style edit');
+      expect(res).toContain('inline stylesheet not available');
+      spy.mockRestore();
+    });
   });
 
   // ── 8. Rate Limiting ────────────────────────────────────────────────────────

@@ -559,6 +559,9 @@ export async function trustedType(
 // ── 13. undo_devtools_edit (Tier T2) ──────────────────────────────────────────
 
 export async function undoDevToolsEdit(ctx: DevToolsToolContext): Promise<string> {
+  const autoErr = verifyAutonomousTier('T2', ctx.isAutonomous);
+  if (autoErr) return autoErr;
+
   const snapshot = cdpSession.popUndoSnapshot(ctx.tabId);
   if (!snapshot) {
     return 'No previous DevTools edits found to undo on this tab.';
@@ -566,21 +569,87 @@ export async function undoDevToolsEdit(ctx: DevToolsToolContext): Promise<string
 
   try {
     if (snapshot.type === 'html') {
+      await cdpSession.send(ctx.tabId, 'DOM.enable');
       const doc = await cdpSession.send<{ root: { nodeId: number } }>(ctx.tabId, 'DOM.getDocument');
+      if (!doc.result?.root) {
+        return 'Failed to undo HTML edit: could not retrieve DOM document.';
+      }
+
       const nodeRes = await cdpSession.send<{ nodeId: number }>(ctx.tabId, 'DOM.querySelector', {
-        nodeId: doc.result!.root.nodeId,
+        nodeId: doc.result.root.nodeId,
         selector: snapshot.target,
       });
-      if (nodeRes.result?.nodeId) {
-        await cdpSession.send(ctx.tabId, 'DOM.setOuterHTML', {
+
+      if (!nodeRes.result || !nodeRes.result.nodeId) {
+        return `Failed to undo HTML edit: element "${snapshot.target}" not found in DOM.`;
+      }
+
+      const revertRes = await cdpSession.send(
+        ctx.tabId,
+        'DOM.setOuterHTML',
+        {
           nodeId: nodeRes.result.nodeId,
           outerHTML: snapshot.previousValue,
-        }, { tier: 'T2', skipHitl: true });
-        return `Reverted outerHTML on "${snapshot.target}" to previous snapshot state.`;
+        },
+        { tier: 'T2', skipHitl: true },
+      );
+
+      if (!revertRes.success) {
+        return `Failed to revert outerHTML on "${snapshot.target}": ${revertRes.error}`;
       }
+
+      return `Reverted outerHTML on "${snapshot.target}" to previous snapshot state.`;
     }
 
-    return `Reverted ${snapshot.type} edit on "${snapshot.target}". (Edits are runtime-only and vanish on reload).`;
+    if (snapshot.type === 'style') {
+      await cdpSession.send(ctx.tabId, 'DOM.enable');
+      await cdpSession.send(ctx.tabId, 'CSS.enable');
+
+      const doc = await cdpSession.send<{ root: { nodeId: number } }>(ctx.tabId, 'DOM.getDocument');
+      if (!doc.result?.root) {
+        return 'Failed to undo style edit: could not retrieve DOM document.';
+      }
+
+      const nodeRes = await cdpSession.send<{ nodeId: number }>(ctx.tabId, 'DOM.querySelector', {
+        nodeId: doc.result.root.nodeId,
+        selector: snapshot.target,
+      });
+
+      if (!nodeRes.result || !nodeRes.result.nodeId) {
+        return `Failed to undo style edit: element "${snapshot.target}" not found in DOM.`;
+      }
+
+      const matched = await cdpSession.send<{
+        inlineStyle?: { styleSheetId?: string; range?: unknown; cssText?: string };
+      }>(ctx.tabId, 'CSS.getInlineStylesForNode', { nodeId: nodeRes.result.nodeId });
+
+      if (!matched.result?.inlineStyle?.styleSheetId) {
+        return `Failed to undo style edit: inline stylesheet not available for "${snapshot.target}".`;
+      }
+
+      const revertRes = await cdpSession.send(
+        ctx.tabId,
+        'CSS.setStyleTexts',
+        {
+          edits: [
+            {
+              styleSheetId: matched.result.inlineStyle.styleSheetId,
+              range: matched.result.inlineStyle.range,
+              text: snapshot.previousValue,
+            },
+          ],
+        },
+        { tier: 'T2', skipHitl: true },
+      );
+
+      if (!revertRes.success) {
+        return `Failed to revert styles on "${snapshot.target}": ${revertRes.error}`;
+      }
+
+      return `Reverted style edit on "${snapshot.target}" to previous snapshot state: "${snapshot.previousValue}".`;
+    }
+
+    return `Failed to undo edit: unsupported snapshot type "${snapshot.type}" on "${snapshot.target}".`;
   } catch (err) {
     return `Failed to undo edit: ${err}`;
   }
@@ -609,7 +678,7 @@ export async function devToolsStatus(ctx: DevToolsToolContext): Promise<string> 
   return JSON.stringify(status, null, 2);
 }
 
-// ── 15. devtools_detach (Tier T0) ────────────────────────────────────────────
+// ── 15. devtools_detach (Tier T0) ────────────────────────────────────
 
 export async function devToolsDetach(ctx: DevToolsToolContext): Promise<string> {
   await cdpSession.detach(ctx.tabId, 'Requested by agent or user');
