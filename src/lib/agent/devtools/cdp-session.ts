@@ -73,10 +73,82 @@ export async function computePayloadHash(payload: unknown): Promise<string> {
   return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// ── Size Caps & Result Truncation ───────────────────────────────────────────
+
+export const MAX_RESULT_BYTES = 100 * 1024; // 100 KB cap on individual CDP responses
+
+/**
+ * Truncates oversized CDP results without throwing, appending a clear notice
+ * of original and truncated byte count.
+ */
+export function truncateCdpResult<T>(result: T, maxBytes: number = MAX_RESULT_BYTES): T {
+  if (result === null || result === undefined) return result;
+
+  const resultJson = JSON.stringify(result);
+  const byteSize = new TextEncoder().encode(resultJson).length;
+  if (byteSize <= maxBytes) {
+    return result;
+  }
+
+  const excessBytes = byteSize - maxBytes;
+  const marker = `\n... [TRUNCATED: original result was ${byteSize} bytes (${excessBytes} bytes truncated to fit 100KB cap)]`;
+
+  if (typeof result === 'string') {
+    return (result.slice(0, Math.max(0, maxBytes - marker.length)) + marker) as unknown as T;
+  }
+
+  if (Array.isArray(result)) {
+    const truncatedArr: unknown[] = [];
+    for (const item of result) {
+      if (new TextEncoder().encode(JSON.stringify(truncatedArr)).length > maxBytes - 200) {
+        break;
+      }
+      truncatedArr.push(item);
+    }
+    truncatedArr.push({ _truncated: marker });
+    return truncatedArr as unknown as T;
+  }
+
+  if (typeof result === 'object') {
+    const obj = { ...(result as Record<string, unknown>) };
+    if (typeof obj.body === 'string') {
+      const allowedLength = Math.max(100, maxBytes - 500);
+      obj.body = obj.body.slice(0, allowedLength) + marker;
+      return obj as T;
+    }
+
+    if (obj.result && typeof obj.result === 'object') {
+      const inner = { ...(obj.result as Record<string, unknown>) };
+      if (typeof inner.value === 'string') {
+        const allowedLength = Math.max(100, maxBytes - 500);
+        inner.value = inner.value.slice(0, allowedLength) + marker;
+        obj.result = inner;
+        return obj as T;
+      }
+      if (typeof inner.description === 'string') {
+        const allowedLength = Math.max(100, maxBytes - 500);
+        inner.description = inner.description.slice(0, allowedLength) + marker;
+        obj.result = inner;
+        return obj as T;
+      }
+    }
+
+    // Generic object truncation: truncate any string fields > 1000 chars
+    for (const key of Object.keys(obj)) {
+      if (typeof obj[key] === 'string' && (obj[key] as string).length > 1000) {
+        obj[key] = (obj[key] as string).slice(0, 1000) + marker;
+      }
+    }
+    obj._truncated = marker;
+    return obj as T;
+  }
+
+  return result;
+}
+
 // ── Single Chokepoint Session Manager ────────────────────────────────────────
 
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
-const MAX_RESULT_BYTES = 100 * 1024; // 100 KB cap on individual CDP responses
 
 class CDPSessionManager {
   private attachedTabs = new Set<number>();
@@ -276,8 +348,6 @@ class CDPSessionManager {
     params: Record<string, unknown> = {},
     options: DevToolsSendOptions = {},
   ): Promise<{ success: boolean; result?: T; error?: string }> {
-    const startTime = Date.now();
-
     // 1. Verify attachment
     if (!this.attachedTabs.has(tabId)) {
       const attachRes = await this.attach(tabId, options.tier ?? 'T0');
@@ -432,9 +502,10 @@ class CDPSessionManager {
     try {
       const rawResult = (await chrome.debugger.sendCommand({ tabId }, method, params)) as unknown;
       const redactedResult = redactObject(rawResult) as T;
+      const finalResult = truncateCdpResult(redactedResult, MAX_RESULT_BYTES);
 
-      // Size cap check
-      const resultJson = JSON.stringify(redactedResult ?? null);
+      // Size cap check for audit log
+      const resultJson = JSON.stringify(finalResult ?? null);
       const byteSize = new TextEncoder().encode(resultJson).length;
 
       await appendDevToolsAudit({
@@ -447,7 +518,7 @@ class CDPSessionManager {
         success: true,
       });
 
-      return { success: true, result: redactedResult };
+      return { success: true, result: finalResult };
     } catch (cmdErr) {
       const err = cmdErr instanceof Error ? cmdErr.message : String(cmdErr);
       await appendDevToolsAudit({

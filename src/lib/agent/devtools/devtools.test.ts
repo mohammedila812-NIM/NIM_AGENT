@@ -7,7 +7,7 @@ import {
   getDevToolsSessionTier,
   setDevToolsSessionTier,
 } from './policy';
-import { cdpSession, computePayloadHash } from './cdp-session';
+import { cdpSession, computePayloadHash, truncateCdpResult, MAX_RESULT_BYTES } from './cdp-session';
 import { inspectElement, editElement, runInPage, trustedType, undoDevToolsEdit } from './tools';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -457,7 +457,42 @@ describe('Chrome DevTools Protocol (CDP) Security & Architecture Test Suite', ()
     });
   });
 
-  // ── 9. Architecture Invariant: No other module calls chrome.debugger ───────
+  // ── 9. CDP Result Size Cap & Truncation (COR-02) ─────────────────────────────
+  describe('CDP Result Size Cap & Truncation (COR-02)', () => {
+    it('truncates oversized CDP string result and attaches informative truncation marker without throwing', () => {
+      expect(MAX_RESULT_BYTES).toBe(100 * 1024);
+      // Create a 150KB string result
+      const largePayload = 'A'.repeat(150 * 1024);
+      const truncated = truncateCdpResult(largePayload, 100 * 1024);
+
+      expect(typeof truncated).toBe('string');
+      expect((truncated as string).length).toBeLessThan(150 * 1024);
+      expect(truncated).toContain('[TRUNCATED: original result was');
+      expect(truncated).toContain('bytes truncated to fit 100KB cap');
+    });
+
+    it('truncates oversized object body from CDP send without throwing', async () => {
+      const largeBody = '<div>' + 'X'.repeat(120 * 1024) + '</div>';
+      const spy = vi.spyOn(chrome.debugger, 'sendCommand').mockImplementationOnce(async () => ({
+        body: largeBody,
+        base64Encoded: false,
+      }));
+
+      const res = await cdpSession.send<{ body: string; base64Encoded: boolean }>(
+        1,
+        'Network.getResponseBody',
+        { requestId: '123' },
+        { tier: 'T1' },
+      );
+
+      expect(res.success).toBe(true);
+      expect(res.result?.body).toContain('[TRUNCATED: original result was');
+      expect(res.result?.body.length).toBeLessThan(largeBody.length);
+      spy.mockRestore();
+    });
+  });
+
+  // ── 10. Architecture Invariant: No other module calls chrome.debugger ──────
   describe('Architectural Invariant: Single Chokepoint (Requirement 13)', () => {
     it('proves that no file in src/ calls chrome.debugger except cdp-session.ts and test mocks', () => {
       const srcDir = path.resolve(__dirname, '../../../..');
