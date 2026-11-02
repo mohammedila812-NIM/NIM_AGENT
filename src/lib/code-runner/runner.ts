@@ -71,12 +71,43 @@ export function buildSandboxHtml(): string {
     window.fetch = function() { throw new Error('Network disabled: CSP connect-src blocked fetch'); };
     window.XMLHttpRequest = function() { throw new Error('Network disabled: CSP connect-src blocked XMLHttpRequest'); };
     window.WebSocket = function() { throw new Error('Network disabled: CSP connect-src blocked WebSocket'); };
+    if (window.EventSource) {
+      window.EventSource = function() { throw new Error('Network disabled: CSP connect-src blocked EventSource'); };
+    }
     if (typeof Image !== 'undefined') {
       window.Image = function() { throw new Error('Network disabled: CSP img-src blocked Image'); };
     }
     if (window.navigator) {
       window.navigator.sendBeacon = function() { throw new Error('Network disabled: CSP connect-src blocked sendBeacon'); };
     }
+    if (window.Worker) {
+      window.Worker = function() { throw new Error('Worker disabled in sandbox'); };
+    }
+    if (window.SharedWorker) {
+      window.SharedWorker = function() { throw new Error('SharedWorker disabled in sandbox'); };
+    }
+    if (window.open) {
+      window.open = function() { throw new Error('window.open disabled in sandbox'); };
+    }
+    try {
+      window.location.assign = function() { throw new Error('Navigation disabled'); };
+      window.location.replace = function() { throw new Error('Navigation disabled'); };
+    } catch(e) {}
+    document.addEventListener('click', function(e) {
+      var el = e.target;
+      while (el) {
+        if (el.tagName === 'A') {
+          e.preventDefault();
+          e.stopPropagation();
+          break;
+        }
+        el = el.parentElement;
+      }
+    }, true);
+    document.addEventListener('submit', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
   } catch(e) {}
 
   function handleInit(e) {
@@ -329,8 +360,17 @@ export async function executeInBrowserJS(code: string, timeoutMs = 4000): Promis
 
     window.addEventListener('message', onMessage);
 
-    // Set 100% static harness — no user code is ever in srcdoc
-    iframe.srcdoc = buildSandboxHtml();
+    // In Chrome extension context (sidepanel/options), use declared sandboxed extension page;
+    // in test or standalone web contexts, fallback to static sandbox srcdoc.
+    if (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.getURL === 'function') {
+      try {
+        iframe.src = chrome.runtime.getURL('sandbox.html');
+      } catch {
+        iframe.srcdoc = buildSandboxHtml();
+      }
+    } else {
+      iframe.srcdoc = buildSandboxHtml();
+    }
     document.body.appendChild(iframe);
   });
 }

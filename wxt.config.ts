@@ -13,6 +13,13 @@ export default defineConfig({
     name: 'NIM Agent — AI Browser Assistant',
     version: '1.5.0',
     description: 'AI agentic browser assistant for research, automation, and tasks. Powered by NVIDIA NIM and OpenAI-compatible models.',
+    sandbox: {
+      pages: ['sandbox.html'],
+    },
+    content_security_policy: {
+      extension_pages: "script-src 'self'; object-src 'self'; frame-src 'self'; child-src 'self';",
+      sandbox: "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; connect-src 'none'; img-src 'none'; media-src 'none'; frame-src 'none'; font-src 'none'; form-action 'none'; base-uri 'none';",
+    },
     permissions: [
       'activeTab',
       'tabs',

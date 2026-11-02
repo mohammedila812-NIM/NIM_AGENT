@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; connect-src 'none'; img-src 'none'; media-src 'none'; frame-src 'none'; font-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8">
+</head>
+<body>
+<script>
+(function() {
+  try {
+    window.fetch = function() { throw new Error('Network disabled: CSP connect-src blocked fetch'); };
+    window.XMLHttpRequest = function() { throw new Error('Network disabled: CSP connect-src blocked XMLHttpRequest'); };
+    window.WebSocket = function() { throw new Error('Network disabled: CSP connect-src blocked WebSocket'); };
+    if (window.EventSource) {
+      window.EventSource = function() { throw new Error('Network disabled: CSP connect-src blocked EventSource'); };
+    }
+    if (typeof Image !== 'undefined') {
+      window.Image = function() { throw new Error('Network disabled: CSP img-src blocked Image'); };
+    }
+    if (window.navigator) {
+      window.navigator.sendBeacon = function() { throw new Error('Network disabled: CSP connect-src blocked sendBeacon'); };
+    }
+    if (window.Worker) {
+      window.Worker = function() { throw new Error('Worker disabled in sandbox'); };
+    }
+    if (window.SharedWorker) {
+      window.SharedWorker = function() { throw new Error('SharedWorker disabled in sandbox'); };
+    }
+    if (window.open) {
+      window.open = function() { throw new Error('window.open disabled in sandbox'); };
+    }
+    try {
+      window.location.assign = function() { throw new Error('Navigation disabled'); };
+      window.location.replace = function() { throw new Error('Navigation disabled'); };
+    } catch(e) {}
+    document.addEventListener('click', function(e) {
+      var el = e.target;
+      while(el) {
+        if (el.tagName === 'A') {
+          e.preventDefault();
+          e.stopPropagation();
+          break;
+        }
+        el = el.parentElement;
+      }
+    }, true);
+    document.addEventListener('submit', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+  } catch(e) {}
+
+  function handleInit(e) {
+    if (e.source !== window.parent) return;
+    var data = e.data;
+    if (!data || data.type !== 'SANDBOX_EXECUTE') return;
+    window.removeEventListener('message', handleInit);
+
+    var execId = data.executionId;
+    var userCode = typeof data.code === 'string' ? data.code : '';
+
+    function sendLog(type, args) {
+      var text = Array.prototype.slice.call(args).map(function(a) {
+        try {
+          return typeof a === 'object' ? JSON.stringify(a) : String(a);
+        } catch(err) {
+          return String(a);
+        }
+      }).join(' ');
+      window.parent.postMessage({ type: 'SANDBOX_LOG', executionId: execId, logType: type, text: text }, '*');
+    }
+
+    var customConsole = {
+      log: function() { sendLog('log', arguments); },
+      info: function() { sendLog('info', arguments); },
+      warn: function() { sendLog('warn', arguments); },
+      error: function() { sendLog('error', arguments); }
+    };
+
+    try {
+      var fn = new Function('console', '"use strict";\n' + userCode);
+      var outcome = fn(customConsole);
+      if (outcome && typeof outcome.then === 'function') {
+        outcome.then(function(val) {
+          var resStr = val !== undefined ? (typeof val === 'object' ? JSON.stringify(val, null, 2) : String(val)) : undefined;
+          window.parent.postMessage({ type: 'SANDBOX_DONE', executionId: execId, result: resStr }, '*');
+        }).catch(function(err) {
+          window.parent.postMessage({ type: 'SANDBOX_DONE', executionId: execId, error: err && err.message ? err.message : String(err) }, '*');
+        });
+      } else {
+        var resStr = outcome !== undefined ? (typeof outcome === 'object' ? JSON.stringify(outcome, null, 2) : String(outcome)) : undefined;
+        window.parent.postMessage({ type: 'SANDBOX_DONE', executionId: execId, result: resStr }, '*');
+      }
+    } catch(err) {
+      window.parent.postMessage({ type: 'SANDBOX_DONE', executionId: execId, error: err && err.message ? err.message : String(err) }, '*');
+    }
+  }
+
+  window.addEventListener('message', handleInit);
+  try {
+    window.parent.postMessage({ type: 'SANDBOX_READY' }, '*');
+  } catch(e) {}
+})();
+</script>
+</body>
+</html>
