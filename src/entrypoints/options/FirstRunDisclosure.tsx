@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldCheck, Lock, Eye, Server, Check } from 'lucide-react';
+import { Shield, Lock, Eye, Server, Check } from 'lucide-react';
 
 interface FirstRunDisclosureProps {
   onAcknowledge: () => void;
@@ -14,7 +14,7 @@ export const FirstRunDisclosure: React.FC<FirstRunDisclosureProps> = ({ onAcknow
         </div>
         <div>
           <h2 className="text-base font-bold text-slate-100">NIM Agent — Data Privacy & Architecture Disclosure</h2>
-          <p className="text-xs text-slate-400">Please review how your data is processed before configuring your API keys.</p>
+          <p className="text-xs text-slate-400">Please review how your data is processed and stored locally.</p>
         </div>
       </div>
 
@@ -24,7 +24,7 @@ export const FirstRunDisclosure: React.FC<FirstRunDisclosureProps> = ({ onAcknow
           <div>
             <h4 className="font-semibold text-slate-100">Zero Extension Developer Servers</h4>
             <p className="text-slate-400 mt-0.5">
-              NIM Agent has no developer backend. All API requests travel directly from your browser to the AI provider endpoint you configure (e.g. NVIDIA NIM cloud, OpenAI, Groq, or your own local self-hosted NIM container).
+              NIM Agent has no developer backend. All API requests travel directly from your browser to the AI provider endpoint you configure (e.g. NVIDIA NIM cloud, OpenAI, Groq, or your own local self-hosted Ollama / NIM container).
             </p>
           </div>
         </div>
@@ -32,9 +32,9 @@ export const FirstRunDisclosure: React.FC<FirstRunDisclosureProps> = ({ onAcknow
         <div className="flex items-start gap-3 bg-slate-950 p-3.5 rounded-xl border border-slate-800/80">
           <Lock className="w-5 h-5 text-brand-400 shrink-0 mt-0.5" />
           <div>
-            <h4 className="font-semibold text-slate-100">Session-Only Key Storage</h4>
+            <h4 className="font-semibold text-slate-100">Local Profile Storage Model</h4>
             <p className="text-slate-400 mt-0.5">
-              Your API keys are stored in Chrome’s volatile session storage and cleared whenever the browser closes. Protection is provided by Chrome’s process sandboxing.
+              Your API keys and persistent workspaces are stored in Chrome’s local extension storage and IndexedDB. Storage is isolated to this extension by Chrome's sandbox but is unencrypted at rest on your filesystem. Passive entity extraction is OFF by default, and Incognito mode disables persistent storage.
             </p>
           </div>
         </div>
@@ -44,7 +44,7 @@ export const FirstRunDisclosure: React.FC<FirstRunDisclosureProps> = ({ onAcknow
           <div>
             <h4 className="font-semibold text-slate-100">On-Demand DOM & Vision Processing</h4>
             <p className="text-slate-400 mt-0.5">
-              Page text is read on-demand only when a task requires it. Multimodal screenshots are opt-in per task and never taken in the background without active user initiation.
+              Page text is read on-demand only when an active task requires it. Multimodal screenshots are opt-in per task and never taken in the background without active user initiation.
             </p>
           </div>
         </div>

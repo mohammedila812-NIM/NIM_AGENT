@@ -2,6 +2,34 @@
 
 All notable changes to NIM Agent are documented here.
 
+## v1.5.1 (Unreleased) — 2026-11-02
+
+### 🛡️ Phase 2 Batch A.2: Memory-Path Hotfixes & Anti-Poisoning Architecture
+
+- **System Channel Isolation & Rolling Memory Hardening (MEM-01):**
+  - Completely isolated the LLM `role: 'system'` channel from untrusted dynamic memory, session summaries, and VFS file names.
+  - Injected prior turn summaries and workspace context exclusively as subordinate `role: 'user'` messages quarantined within `<untrusted_external_content source="prior_conversation_summary">` tags with explicit instruction-subordination preambles.
+  - Hardened the conversation summarizer to treat dialogue strictly as data, and added an injection pattern scanner gate that falls back to deterministic truncation if indirect injection patterns are detected.
+  - Swept all system message builders across the codebase (`react-loop.ts`, `prompts.ts`, `specialist`, `coordinator.ts`, `planner.ts`) to ensure zero unquarantined external content enters system prompts.
+- **Knowledge Graph Anti-Poisoning & Passive Extraction Governance (MEM-02):**
+  - Set passive entity extraction to default **OFF**; added an explicit opt-in toggle and "Clear Graph" control in Settings.
+  - Demarcated all web-extracted graph nodes as `[web-derived, unverified]` across graph query returns.
+  - Added code-level validators to `knowledge_graph_add` and `knowledge_graph_relate` rejecting any attempt by the agent or LLM to write user preferences, security approvals, permissions, or payment routing destinations.
+  - Added test suites verifying immunity against ambient poisoning and direct preference injection.
+- **Incognito Hard Stop Across All Persistent Storage Writers (MEM-03):**
+  - Audited manifest incognito mode (defaulting to Chromium `spanning` mode).
+  - Enforced a hard stop across all persistent writers when active in an incognito tab: zero writes to `chrome.storage.local` or `chrome.storage.session` for tasks, macros, research notes, checkpoints, watch targets, DevTools audit logs, and cross-session recall.
+  - Guaranteed that the Virtual File System (VFS) and Knowledge Graph operate strictly in ephemeral memory without touching IndexedDB.
+  - Added an in-panel notification banner in `ChatPanel.tsx`: *"Incognito: Nothing is saved. Memory, notes, logs & file storage are disabled."*
+  - Added automated test suite `src/lib/security/incognito.test.ts` verifying zero persistent writes across 9 distinct subsystems.
+- **Macro Safety, Domain Allowlisting & Boundary Controls (MEM-04):**
+  - Enforced domain allowlist extraction (`allowedDomains`) from recorded macro step URLs with active tab domain fallback.
+  - Added an interactive review modal in `TracePanel.tsx` requiring explicit user confirmation of steps and bound domains before persisting macros.
+  - Enforced that `macro-executor.ts` halts replay and requires Human-In-The-Loop approval whenever an action targets an unexpected off-domain URL.
+  - Restricted self-healing (`validateSelfHealProposal`) strictly to DOM selector adaptation on the same domain; forbidden from mutating action tool types or navigating across domains.
+- **Honest Documentation & Privacy Disclosure (DOCS):**
+  - Updated `README.md` and `FirstRunDisclosure.tsx` to document the local unencrypted storage model for Chrome profile files, cloud LLM transit boundaries, incognito behavior, and entity extractor governance.
+
 ## v1.5.0 — 2026-11-02
 
 ### 🛡️ Phase 2 Batch A: Security, Correctness, and Architectural Hardening
