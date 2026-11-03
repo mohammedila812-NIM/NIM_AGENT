@@ -25,24 +25,45 @@ export const SENSITIVE_FIELD_PATTERNS: readonly RegExp[] = [
   /secret/i,
   /credit.?card/i,
   /card.?number/i,
+  /cc-number/i,
   /cvv/i,
   /cvc/i,
+  /csc/i,
+  /cc-csc/i,
   /expir/i,
+  /cc-exp/i,
   /ssn/i,
   /social.?security/i,
   /bank.?account/i,
   /routing.?number/i,
+  /sort.?code/i,
+  /transit.?num/i,
   /iban/i,
+  /swift/i,
+  /bic/i,
   /account.?number/i,
   /otp/i,
   /2fa/i,
   /two.?factor/i,
   /auth.?code/i,
+  /one-time-code/i,
   /pin/i,
+  /upi/i,
+  /vpa/i,
+  /wallet/i,
+  /seed.?phrase/i,
+  /mnemonic/i,
+  /aadhaar/i,
+  /pan.?card/i,
+  /national.?id/i,
+  /passport/i,
 ] as const;
 
+import { classifyFieldString } from '../security/sensitive-fields';
+
 /** Checks if a field name, ID, placeholder, type or aria label indicates a sensitive input. */
-export function isSensitiveFieldName(fieldStr: string): boolean {
+export function isSensitiveFieldName(fieldStr: string, valueToCheck?: string): boolean {
+  if (classifyFieldString(fieldStr, valueToCheck).isSensitive) return true;
   return SENSITIVE_FIELD_PATTERNS.some((p) => p.test(fieldStr));
 }
 

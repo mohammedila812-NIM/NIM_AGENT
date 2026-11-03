@@ -1,16 +1,8 @@
 import { SENSITIVE_FIELD_PATTERNS } from '../security-patterns';
+import { classifyElement } from '../../security/sensitive-fields';
 
-export function isSensitiveField(element: HTMLElement): boolean {
-  const el = element as HTMLInputElement;
-  if (el.type === 'password') return true;
-  const searchIn = [
-    el.name,
-    el.id,
-    el.placeholder,
-    el.getAttribute('aria-label'),
-    el.getAttribute('autocomplete'),
-  ].join(' ');
-  return SENSITIVE_FIELD_PATTERNS.some((p) => p.test(searchIn));
+export function isSensitiveField(element: HTMLElement, valueToCheck?: string): boolean {
+  return classifyElement(element, valueToCheck).isSensitive;
 }
 
 export interface TypeOptions {
