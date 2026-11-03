@@ -263,7 +263,7 @@ document.addEventListener('DOMContentLoaded', () => {
     {
       id: 'clicker',
       index: '05',
-      label: 'Indestructible Clicker & Typer ✦ v1.5.0',
+      label: 'Indestructible Clicker & Typer ✦ v1.6.0',
       icon: 'mouse-pointer-click',
       color: '#df6b48',
       title: 'Bulletproof Click & Type on Any Web Stack',
@@ -277,7 +277,7 @@ document.addEventListener('DOMContentLoaded', () => {
     {
       id: 'brain',
       index: '06',
-      label: 'NIM Brain Knowledge Graph ✦ v1.5.0',
+      label: 'NIM Brain Knowledge Graph ✦ v1.6.0',
       icon: 'brain',
       color: '#7c68b8',
       title: 'Persistent Cross-Session Memory',
@@ -291,7 +291,7 @@ document.addEventListener('DOMContentLoaded', () => {
     {
       id: 'swarm',
       index: '07',
-      label: 'Swarm Research Engine ✦ v1.5.0',
+      label: 'Swarm Research Engine ✦ v1.6.0',
       icon: 'network',
       color: '#4a9e8f',
       title: 'Parallel Multi-Tab Research Swarm',
@@ -305,7 +305,7 @@ document.addEventListener('DOMContentLoaded', () => {
     {
       id: 'perception',
       index: '08',
-      label: 'Occlusion-Aware DOM Perception ✦ v1.5.0',
+      label: 'Occlusion-Aware DOM Perception ✦ v1.6.0',
       icon: 'eye',
       color: '#62877e',
       title: 'See the Page Like a Human Does',

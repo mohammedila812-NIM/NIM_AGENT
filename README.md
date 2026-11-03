@@ -1,9 +1,9 @@
 # NIM AGENT — Autonomous AI Browser Assistant
 
 [![CI](https://github.com/mohammedila812-NIM/NIM_AGENT/actions/workflows/ci.yml/badge.svg)](https://github.com/mohammedila812-NIM/NIM_AGENT/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-1.5.0-df6b48?style=flat-square)](https://github.com/mohammedila812-NIM/NIM_AGENT/releases)
+[![Version](https://img.shields.io/badge/version-1.6.0-df6b48?style=flat-square)](https://github.com/mohammedila812-NIM/NIM_AGENT/releases)
 [![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?style=flat-square&logo=google-chrome)](https://developer.chrome.com/docs/extensions/mv3/intro/)
-[![Tests Passing](https://img.shields.io/badge/Vitest-364%2F364%20Passing-brightgreen?style=flat-square&logo=vitest)](https://vitest.dev)
+[![Tests Passing](https://img.shields.io/badge/Vitest-471%2F471%20Passing-brightgreen?style=flat-square&logo=vitest)](https://vitest.dev)
 [![E2E Tests](https://img.shields.io/badge/Playwright-E2E%20Verified-45ba4b?style=flat-square&logo=playwright)](https://playwright.dev)
 [![TypeScript](https://img.shields.io/badge/typescript-5.5%2B-blue?style=flat-square&logo=typescript)](https://www.typescriptlang.org)
 [![Zero Telemetry](https://img.shields.io/badge/Privacy-Zero%20Telemetry%20%7C%20Local%20First-success?style=flat-square&logo=shield)](LICENSE)
@@ -31,7 +31,7 @@ Unlike Python-heavy frameworks or cloud-hosted agent services that require exter
 
 ## 📊 Competitive Matrix: How NIM Agent Compares
 
-| Feature / Capability | **NIM Agent** (v1.5.0) | **Browser-Use** | **Stagehand** | **MultiOn** |
+| Feature / Capability | **NIM Agent** (v1.6.0) | **Browser-Use** | **Stagehand** | **MultiOn** |
 | :--- | :---: | :---: | :---: | :---: |
 | **Runtime Architecture** | **In-Browser MV3 Extension** (Zero Backend) | Python CLI / Local Daemon | Node.js / Playwright SDK | Cloud Service / SaaS API |
 | **Installation Friction** | **1-Click Unpack / Load Extension** | Requires Python, Poetry, Chromium | Requires Node.js script setup | API Key + Cloud Account |
@@ -250,7 +250,19 @@ npm run build
 
 ## 📋 Release History
 
-### v1.5.0 — Security Hardening, Honesty & Reliability *(Current)*
+### v1.6.0 — Sensitive-Data Guards, Payment Security & Provenance Tracking *(Current)*
+- **Sensitive-Field & Payment Guard (SG-01 — SG-11):** Comprehensive classification of cards, CVVs, bank accounts, routing numbers, IBANs, UPI IDs, crypto addresses, and government IDs. Mandatory Human-In-The-Loop approval with masked display and value provenance before typing.
+- **Mandatory Secondary Verification (SG-02 / SG-05):** Requires explicit checkbox confirmation if sensitive values originate from external web pages, memory, or model hallucinations rather than user prompt input.
+- **Leak Channel Elimination (SG-06):** Redacts sensitive values across all capture channels (`read_page`, `dom_reader`, `state_inspector`, `form_filler`, `table_extractor`, compact AX-trees) and applies visual overlay masks to sensitive inputs before taking screenshots.
+- **Persisted User-Input Masking & Chat Privacy Notice (SG-07):** Automatically redacts Luhn-valid card numbers, IBANs, and crypto keys in stored tasks, session history, checkpoints, and transcripts. Added clear warning in chat input: *"Do not paste passwords or real payment details into prompts."*
+- **Macro Replay Protection (SG-11):** Masks sensitive values as `{{SENSITIVE:<class>}}` in saved macros; pauses replay and prompts user interactively without persisting secrets.
+- **Session Payment Ledger & Submit Warning (SG-03 / SG-09):** Tracks all sensitive entries across service worker restarts in `chrome.storage.session` and requires double-confirmation before submitting orders or payment forms.
+- **System Channel Quarantine (MEM-01):** Completely removed conversation summaries and VFS filenames from `role: 'system'` prompts; isolated into quarantined `<untrusted_external_content>` data blocks.
+- **Knowledge Graph Anti-Poisoning (MEM-02):** Disabled passive entity extraction by default; strictly rejected model-generated security policies or payment routing rules from entering graph memory.
+- **Universal Incognito Hard Stop (MEM-03):** Zero writes across all storage engines (`tasks`, `session-store`, `graph-db`, `checkpoint`, `watch`, `vfs`, `audit-log`) when active in incognito windows.
+- **Macro Safety Boundaries (MEM-04):** Restricted self-healing strictly to DOM selector adaptation on the same domain; enforced domain allowlists on replay.
+
+### v1.5.0 — Security Hardening, Honesty & Reliability
 - **Zero-Network Code Runner Sandbox (SEC-02):** Restrictive meta CSP (`default-src 'none'`) and neutralized outbound networking.
 - **XSS-Free In-Page Telemetry (SEC-03):** Eliminated `innerHTML` in floating pill and ghost cursor in favor of `textContent`.
 - **Hardened CDP Policy & Tier Bypass Lockdown (SEC-05):** Forbade `file:`, `javascript:`, `blob:`, UNC schemes, and restricted `Runtime.evaluate` bypass strictly to known internal read-only calls.
