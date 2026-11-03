@@ -422,6 +422,7 @@ export interface SensitiveWriteResult {
 export function determineValueProvenance(
   value: string,
   userPrompts: string[] = [],
+  fieldClass?: SensitiveFieldClass,
 ): ValueProvenanceResult {
   if (!value || !value.trim()) {
     return {
@@ -432,6 +433,137 @@ export function determineValueProvenance(
   }
 
   const trimmed = value.trim();
+
+  // 1. Minimum length checks per class to prevent short fragments from matching
+  if (fieldClass === 'card_number') {
+    const digits = trimmed.replace(/\D/g, '');
+    if (digits.length < 13) {
+      return {
+        provenance: 'UNKNOWN_EXTERNAL',
+        message: 'NOT provided by you — value is a fragment, not a full card number',
+        requiresDoubleConfirmation: true,
+      };
+    }
+  } else if (fieldClass === 'routing_code') {
+    const digits = trimmed.replace(/\D/g, '');
+    if (digits.length !== 9) {
+      return {
+        provenance: 'UNKNOWN_EXTERNAL',
+        message: 'NOT provided by you — invalid routing number length',
+        requiresDoubleConfirmation: true,
+      };
+    }
+  } else if (fieldClass === 'iban') {
+    const chars = trimmed.replace(/[\s-]/g, '');
+    if (chars.length < 15) {
+      return {
+        provenance: 'UNKNOWN_EXTERNAL',
+        message: 'NOT provided by you — incomplete IBAN',
+        requiresDoubleConfirmation: true,
+      };
+    }
+  } else if (fieldClass === 'bank_account') {
+    const digits = trimmed.replace(/\D/g, '');
+    if (digits.length < 6) {
+      return {
+        provenance: 'UNKNOWN_EXTERNAL',
+        message: 'NOT provided by you — incomplete account number',
+        requiresDoubleConfirmation: true,
+      };
+    }
+  } else if (fieldClass === 'crypto_wallet') {
+    if (trimmed.length < 26) {
+      return {
+        provenance: 'UNKNOWN_EXTERNAL',
+        message: 'NOT provided by you — incomplete wallet address',
+        requiresDoubleConfirmation: true,
+      };
+    }
+  }
+
+  // 2. Exact token matching for short secrets: CVV, PIN, OTP/2FA (or <= 4 chars)
+  const isShortSecret = fieldClass === 'card_cvv' || fieldClass === 'pin' || fieldClass === 'otp_2fa' || trimmed.length <= 4;
+  if (isShortSecret) {
+    const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const exactTokenRegex = new RegExp(`(?<!\\w)${escaped}(?!\\w)`);
+    // Street address pattern: e.g. "1234 Main Street" or "1234 Elm Ave"
+    const streetAddressPattern = new RegExp(`(?<!\\w)${escaped}\\s+(?:main|street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|drive|dr|way|court|ct|suite|apt|apartment)\\b`, 'i');
+
+    const appearsAsExactSecret = userPrompts.some((prompt) => {
+      if (!prompt) return false;
+      // If it's part of a street address, do not treat as secret token
+      if (streetAddressPattern.test(prompt)) {
+        return false;
+      }
+      return exactTokenRegex.test(prompt);
+    });
+
+    if (appearsAsExactSecret) {
+      return {
+        provenance: 'USER_TYPED',
+        message: 'You typed this value in your request',
+        requiresDoubleConfirmation: false,
+      };
+    }
+
+    return {
+      provenance: 'UNKNOWN_EXTERNAL',
+      message: 'NOT provided by you — source unknown (may come from a web page, memory, or the model)',
+      requiresDoubleConfirmation: true,
+    };
+  }
+
+  // 3. Normalized comparison for numeric / identifier classes
+  const isNumericIdentifier = fieldClass === 'card_number' || fieldClass === 'bank_account' || fieldClass === 'routing_code' || fieldClass === 'iban';
+  if (isNumericIdentifier) {
+    const stripPunct = (s: string) => s.replace(/[\s\-_.]/g, '').toUpperCase();
+    const cleanVal = stripPunct(trimmed);
+
+    const appearsInUserPrompts = userPrompts.some((prompt) => {
+      if (!prompt) return false;
+      const cleanPrompt = stripPunct(prompt);
+      return cleanPrompt.includes(cleanVal);
+    });
+
+    if (appearsInUserPrompts) {
+      return {
+        provenance: 'USER_TYPED',
+        message: 'You typed this value in your request',
+        requiresDoubleConfirmation: false,
+      };
+    }
+
+    return {
+      provenance: 'UNKNOWN_EXTERNAL',
+      message: 'NOT provided by you — source unknown (may come from a web page, memory, or the model)',
+      requiresDoubleConfirmation: true,
+    };
+  }
+
+  // 4. Crypto / UPI: case-fold comparison
+  if (fieldClass === 'crypto_wallet' || fieldClass === 'upi_vpa') {
+    const lowerVal = trimmed.toLowerCase();
+    const appearsInUserPrompts = userPrompts.some((prompt) => {
+      if (!prompt) return false;
+      return prompt.toLowerCase().includes(lowerVal);
+    });
+
+    if (appearsInUserPrompts) {
+      return {
+        provenance: 'USER_TYPED',
+        message: 'You typed this value in your request',
+        requiresDoubleConfirmation: false,
+      };
+    }
+
+    return {
+      provenance: 'UNKNOWN_EXTERNAL',
+      message: 'NOT provided by you — source unknown (may come from a web page, memory, or the model)',
+      requiresDoubleConfirmation: true,
+    };
+  }
+
+  // 5. Default: exact / normalized string match (minimum 6 chars for substring match)
   const normalize = (s: string) => s.toLowerCase().replace(/[\s\-_]/g, '');
   const normVal = normalize(trimmed);
 
@@ -439,7 +571,7 @@ export function determineValueProvenance(
     if (!prompt) return false;
     if (prompt.includes(trimmed)) return true;
     const normPrompt = normalize(prompt);
-    return normVal.length >= 3 && normPrompt.includes(normVal);
+    return normVal.length >= 6 && normPrompt.includes(normVal);
   });
 
   if (appearsInUserPrompts) {
@@ -476,7 +608,7 @@ export async function validateSensitiveWrite(
   const fieldClass = classification.fieldClass;
   const domain = req.domain || 'current page';
   const maskedVal = maskSensitiveValue(req.value, fieldClass);
-  const prov = determineValueProvenance(req.value, req.userPrompts ?? []);
+  const prov = determineValueProvenance(req.value, req.userPrompts ?? [], fieldClass);
 
   const formattedPrompt = [
     `Sensitive Field Approval Required (${domain}):`,
