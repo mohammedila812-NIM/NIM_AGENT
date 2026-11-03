@@ -171,4 +171,67 @@ describe('Deterministic Macro Executor', () => {
       expect(validateSelfHealProposal('click_element', 'click_element', 'example.com', 'example.com').allowed).toBe(true);
     });
   });
+
+  describe('SG-11: Macro Replay with Sensitive Inputs', () => {
+    const sensitiveMacro: Macro = {
+      macroId: 'macro-sensitive-1',
+      name: 'Fill payment form',
+      instruction: 'Enter payment card',
+      actionSequence: [
+        {
+          tool: 'type_text',
+          args: {
+            target: 'input#card',
+            value: '{{SENSITIVE:card_number}}',
+          },
+          targetLabel: 'Card Number',
+        },
+      ],
+      createdAt: Date.now(),
+      runCount: 0,
+    };
+
+    it('pauses and requests user input when encountering {{SENSITIVE:...}} step', async () => {
+      const cardInput = document.createElement('input');
+      cardInput.id = 'card';
+      document.body.appendChild(cardInput);
+
+      await saveMacro(sensitiveMacro);
+
+      let promptedFieldClass = '';
+      let promptedTargetLabel = '';
+
+      const result = await executeMacro(sensitiveMacro, 1, {
+        onPromptSensitiveInput: async (fieldClass, targetLabel) => {
+          promptedFieldClass = fieldClass;
+          promptedTargetLabel = targetLabel || '';
+          return '4532 0150 1234 5678';
+        },
+      });
+
+      expect(result.success).toBe(true);
+      expect(promptedFieldClass).toBe('card_number');
+      expect(promptedTargetLabel).toBe('Card Number');
+
+      // Verify the input received the user typed value
+      expect(cardInput.value).toBe('4532 0150 1234 5678');
+
+      // Verify the persisted macro is NOT overwritten with the user secret
+      const persisted = await loadMacro('macro-sensitive-1');
+      expect(persisted).not.toBeNull();
+      expect(persisted!.actionSequence[0].args?.value).toBe('{{SENSITIVE:card_number}}');
+      expect(persisted!.actionSequence[0].args?.value).not.toContain('4532');
+
+      cardInput.remove();
+    });
+
+    it('fails safely if user cancels or declines sensitive input prompt', async () => {
+      const result = await executeMacro(sensitiveMacro, 1, {
+        onPromptSensitiveInput: async () => null, // user cancelled
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('cancelled');
+    });
+  });
 });

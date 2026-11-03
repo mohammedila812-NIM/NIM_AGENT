@@ -100,7 +100,17 @@ const chromeMock = {
     },
   },
   scripting: {
-    executeScript: async () => [{ result: true }],
+    executeScript: async (details?: { func?: (...args: any[]) => any; args?: any[] }) => {
+      if (typeof details?.func === 'function') {
+        try {
+          const r = details.func(...(details.args || []));
+          return [{ result: r }];
+        } catch {
+          return [{ result: true }];
+        }
+      }
+      return [{ result: true }];
+    },
     insertCSS: async () => {},
   },
   permissions: {

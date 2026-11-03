@@ -4,6 +4,7 @@ import { loadWorkerConfig } from '../storage/secure';
 import { chatCompletion } from '../llm/client';
 import { appendSecurityEvent } from '../security/audit-log';
 import { checkBudget, recordUsage } from './cost-guard';
+import { recordSensitiveWriteEvent, maskSensitiveValue, type SensitiveFieldClass } from '../security/sensitive-fields';
 
 export interface MacroStepResult {
   stepNumber: number;
@@ -30,6 +31,7 @@ export interface MacroExecutionCallbacks {
   onStepStart?: (stepNumber: number, total: number, action: MacroAction) => void;
   onStepComplete?: (stepNumber: number, total: number, result: MacroStepResult) => void;
   onRequireHitl?: (prompt: string) => Promise<boolean>;
+  onPromptSensitiveInput?: (fieldClass: string, targetLabel?: string) => Promise<string | null>;
 }
 
 /**
@@ -389,46 +391,99 @@ export async function executeMacro(
       }
     }
 
-    const validation = await validateAction(
-      action.tool,
-      combinedDescriptor,
-      [],
-      macro.macroId,
-    );
+    // Check for sensitive placeholder in type_text step (SG-11)
+    const textVal = (action.args?.value as string) || (action.args?.text as string) || '';
+    const sensitivePlaceholderMatch = textVal.match(/\{\{SENSITIVE:([^}]+)\}\}/);
+    let resolvedSensitiveValue: string | null = null;
 
-    if (validation.riskLevel === 'block') {
-      const errorMsg = `Action blocked by safety policy: ${validation.reason}`;
-      const stepRes: MacroStepResult = {
-        stepNumber,
-        tool: action.tool,
-        success: false,
-        healed: false,
-        error: errorMsg,
-      };
-      stepResults.push(stepRes);
-      callbacks?.onStepComplete?.(stepNumber, macro.actionSequence.length, stepRes);
+    if (action.tool === 'type_text' && sensitivePlaceholderMatch) {
+      const fieldClass = sensitivePlaceholderMatch[1];
+      const promptExpl = `This macro step requires sensitive input: ${fieldClass}`;
 
-      await appendSecurityEvent({
-        type: 'macro_executed',
-        macroId: macro.macroId,
-        macroName: macro.name,
-        stepCount: stepsCompleted,
-        success: false,
-        error: errorMsg,
-      });
+      if (!callbacks?.onPromptSensitiveInput) {
+        const errorMsg = `Action paused: ${promptExpl}. User input handler required.`;
+        const stepRes: MacroStepResult = {
+          stepNumber,
+          tool: action.tool,
+          success: false,
+          healed: false,
+          error: errorMsg,
+        };
+        stepResults.push(stepRes);
+        callbacks?.onStepComplete?.(stepNumber, macro.actionSequence.length, stepRes);
+        await appendSecurityEvent({
+          type: 'macro_executed',
+          macroId: macro.macroId,
+          macroName: macro.name,
+          stepCount: stepsCompleted,
+          success: false,
+          error: errorMsg,
+        });
+        return {
+          macroId: macro.macroId,
+          name: macro.name,
+          success: false,
+          stepsCompleted,
+          totalSteps: macro.actionSequence.length,
+          stepResults,
+          tokensUsed: totalTokens,
+          error: errorMsg,
+        };
+      }
 
-      return {
-        macroId: macro.macroId,
-        name: macro.name,
-        success: false,
-        stepsCompleted,
-        totalSteps: macro.actionSequence.length,
-        stepResults,
-        tokensUsed: totalTokens,
-        error: errorMsg,
-      };
-    } else if (validation.riskLevel === 'warn') {
-      if (!callbacks?.onRequireHitl) {
+      resolvedSensitiveValue = await callbacks.onPromptSensitiveInput(fieldClass, action.targetLabel);
+      if (!resolvedSensitiveValue) {
+        const errorMsg = `Action blocked: Macro replay cancelled by user on sensitive step (${fieldClass}).`;
+        const stepRes: MacroStepResult = {
+          stepNumber,
+          tool: action.tool,
+          success: false,
+          healed: false,
+          error: errorMsg,
+        };
+        stepResults.push(stepRes);
+        callbacks?.onStepComplete?.(stepNumber, macro.actionSequence.length, stepRes);
+        await appendSecurityEvent({
+          type: 'macro_executed',
+          macroId: macro.macroId,
+          macroName: macro.name,
+          stepCount: stepsCompleted,
+          success: false,
+          error: errorMsg,
+        });
+        return {
+          macroId: macro.macroId,
+          name: macro.name,
+          success: false,
+          stepsCompleted,
+          totalSteps: macro.actionSequence.length,
+          stepResults,
+          tokensUsed: totalTokens,
+          error: errorMsg,
+        };
+      }
+
+      // Record into sensitive write ledger as USER_TYPED
+      await recordSensitiveWriteEvent(
+        stepTargetDomain || '',
+        fieldClass as SensitiveFieldClass,
+        action.targetLabel || targetParam,
+        maskSensitiveValue(resolvedSensitiveValue, fieldClass as SensitiveFieldClass),
+        'USER_TYPED',
+        'User entered sensitive value during macro replay',
+        tabId,
+      );
+    }
+
+    if (!resolvedSensitiveValue) {
+      const validation = await validateAction(
+        action.tool,
+        combinedDescriptor,
+        [],
+        macro.macroId,
+      );
+
+      if (validation.riskLevel === 'block') {
         const errorMsg = `Action blocked by safety policy: ${validation.reason}`;
         const stepRes: MacroStepResult = {
           stepNumber,
@@ -459,42 +514,75 @@ export async function executeMacro(
           tokensUsed: totalTokens,
           error: errorMsg,
         };
-      }
+      } else if (validation.riskLevel === 'warn') {
+        if (!callbacks?.onRequireHitl) {
+          const errorMsg = `Action blocked by safety policy: ${validation.reason}`;
+          const stepRes: MacroStepResult = {
+            stepNumber,
+            tool: action.tool,
+            success: false,
+            healed: false,
+            error: errorMsg,
+          };
+          stepResults.push(stepRes);
+          callbacks?.onStepComplete?.(stepNumber, macro.actionSequence.length, stepRes);
 
-      const approved = await callbacks.onRequireHitl(
-        `Action confirmation required: ${validation.reason}`
-      );
-      if (!approved) {
-        const errorMsg = `Action blocked: confirmation was rejected by user (${validation.reason})`;
-        const stepRes: MacroStepResult = {
-          stepNumber,
-          tool: action.tool,
-          success: false,
-          healed: false,
-          error: errorMsg,
-        };
-        stepResults.push(stepRes);
-        callbacks?.onStepComplete?.(stepNumber, macro.actionSequence.length, stepRes);
+          await appendSecurityEvent({
+            type: 'macro_executed',
+            macroId: macro.macroId,
+            macroName: macro.name,
+            stepCount: stepsCompleted,
+            success: false,
+            error: errorMsg,
+          });
 
-        await appendSecurityEvent({
-          type: 'macro_executed',
-          macroId: macro.macroId,
-          macroName: macro.name,
-          stepCount: stepsCompleted,
-          success: false,
-          error: errorMsg,
-        });
+          return {
+            macroId: macro.macroId,
+            name: macro.name,
+            success: false,
+            stepsCompleted,
+            totalSteps: macro.actionSequence.length,
+            stepResults,
+            tokensUsed: totalTokens,
+            error: errorMsg,
+          };
+        }
 
-        return {
-          macroId: macro.macroId,
-          name: macro.name,
-          success: false,
-          stepsCompleted,
-          totalSteps: macro.actionSequence.length,
-          stepResults,
-          tokensUsed: totalTokens,
-          error: errorMsg,
-        };
+        const approved = await callbacks.onRequireHitl(
+          `Action confirmation required: ${validation.reason}`,
+        );
+        if (!approved) {
+          const errorMsg = `Action blocked: confirmation was rejected by user (${validation.reason})`;
+          const stepRes: MacroStepResult = {
+            stepNumber,
+            tool: action.tool,
+            success: false,
+            healed: false,
+            error: errorMsg,
+          };
+          stepResults.push(stepRes);
+          callbacks?.onStepComplete?.(stepNumber, macro.actionSequence.length, stepRes);
+
+          await appendSecurityEvent({
+            type: 'macro_executed',
+            macroId: macro.macroId,
+            macroName: macro.name,
+            stepCount: stepsCompleted,
+            success: false,
+            error: errorMsg,
+          });
+
+          return {
+            macroId: macro.macroId,
+            name: macro.name,
+            success: false,
+            stepsCompleted,
+            totalSteps: macro.actionSequence.length,
+            stepResults,
+            tokensUsed: totalTokens,
+            error: errorMsg,
+          };
+        }
       }
     }
 
@@ -548,7 +636,7 @@ export async function executeMacro(
 
             if (toolName === 'click_element') {
               if (!el) return { success: false, error: `Element not found: ${targetSelector}` };
-              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
               el.focus?.();
               el.click();
               return { success: true };
@@ -556,7 +644,7 @@ export async function executeMacro(
 
             if (toolName === 'type_text') {
               if (!el) return { success: false, error: `Element not found: ${targetSelector}` };
-              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
               el.focus?.();
               const inputEl = el as HTMLInputElement;
               const prototype = Object.getPrototypeOf(inputEl);
@@ -595,18 +683,19 @@ export async function executeMacro(
           args: [
             action.tool,
             effectiveTarget,
-            (action.args?.value as string) || '',
+            resolvedSensitiveValue ?? ((action.args?.value as string) || (action.args?.text as string) || ''),
             (action.args?.option as string) || '',
             (action.args?.key as string) || '',
           ],
         });
 
-        const execRes = execResults[0]?.result as { success: boolean; error?: string } | undefined;
-        if (execRes && execRes.success) {
+        const execRes = execResults[0]?.result as { success: boolean; error?: string } | boolean | undefined;
+        if (execRes === true || (typeof execRes === 'object' && execRes !== null && (execRes as { success: boolean }).success)) {
           stepSuccess = true;
           resultMessage = `Executed ${action.tool} on target ${effectiveTarget}${healed ? ' (Self-Healed)' : ''}`;
         } else {
-          throw new Error(execRes?.error || `Script execution failed for ${action.tool}`);
+          const errText = typeof execRes === 'object' && execRes !== null ? execRes.error : undefined;
+          throw new Error(errText || `Script execution failed for ${action.tool}`);
         }
 
         // Settle delay between UI interactions
