@@ -22,6 +22,9 @@ const MAX_ENTRIES = 200;
 const AUDIT_LOG_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 export async function appendSecurityEvent(event: SecurityEvent): Promise<void> {
+  if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+    return;
+  }
   const cleanEvent = redactObject(event);
   const entry: SecurityLogEntry = {
     id: crypto.randomUUID(),
@@ -34,6 +37,9 @@ export async function appendSecurityEvent(event: SecurityEvent): Promise<void> {
 }
 
 export async function loadSecurityLog(): Promise<SecurityLogEntry[]> {
+  if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+    return [];
+  }
   const r = await chrome.storage.local.get(STORAGE_KEY);
   const raw = (r[STORAGE_KEY] as SecurityLogEntry[] | undefined) ?? [];
   const now = Date.now();
@@ -42,5 +48,8 @@ export async function loadSecurityLog(): Promise<SecurityLogEntry[]> {
 }
 
 export async function clearSecurityLog(): Promise<void> {
+  if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+    return;
+  }
   await chrome.storage.local.remove(STORAGE_KEY);
 }
