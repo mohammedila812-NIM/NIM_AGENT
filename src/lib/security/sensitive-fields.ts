@@ -9,6 +9,8 @@
  * 5. Value heuristics (credit card digits, crypto address, UPI ID, IBAN)
  */
 
+import { isTabIncognito } from './incognito';
+
 export type SensitiveFieldClass =
   | 'card_number'
   | 'card_cvv'
@@ -391,6 +393,7 @@ export interface SensitiveFieldWriteRequest {
   skipHitl?: boolean;
   isMacroReplay?: boolean;
   userPrompts?: string[];
+  tabId?: number;
 }
 
 export interface SensitiveHITLDetails {
@@ -675,8 +678,18 @@ export async function validateSensitiveWrite(
     };
   }
 
-  // Register in task payment tracker for final submit confirmation (SG-03)
-  recordSensitiveWriteEvent(domain, fieldClass, req.target, maskedVal, prov.provenance, prov.message);
+  // Register in task payment tracker for final submit confirmation (SG-03 / SG-09)
+  const isIncog = await isTabIncognito(req.tabId).catch(() => false);
+  await recordSensitiveWriteEvent(
+    domain,
+    fieldClass,
+    req.target,
+    maskedVal,
+    prov.provenance,
+    prov.message,
+    req.tabId,
+    isIncog,
+  );
 
   return {
     allowed: true,
@@ -685,7 +698,7 @@ export async function validateSensitiveWrite(
   };
 }
 
-// ── SG-03: Session Payment Entry Tracker for Submit Confirmation ──────────────
+// ── SG-03 & SG-09: Session Payment Entry Tracker for Submit Confirmation ─────────
 
 export interface SensitiveEnteredValue {
   domain: string;
@@ -695,19 +708,26 @@ export interface SensitiveEnteredValue {
   provenance: ValueProvenance;
   provenanceMessage: string;
   timestamp: number;
+  tabId?: number;
 }
 
 const activeTaskSensitiveEntries: SensitiveEnteredValue[] = [];
 
-export function recordSensitiveWriteEvent(
+/**
+ * Records a sensitive write event into both in-memory cache and chrome.storage.session
+ * so that entries survive service worker restarts while never leaking across tabs or incognito.
+ */
+export async function recordSensitiveWriteEvent(
   domain: string,
   fieldClass: SensitiveFieldClass,
   fieldLabel: string,
   maskedValue: string,
   provenance: ValueProvenance,
   provenanceMessage: string,
-): void {
-  activeTaskSensitiveEntries.push({
+  tabId?: number,
+  isIncognito?: boolean,
+): Promise<void> {
+  const entry: SensitiveEnteredValue = {
     domain,
     fieldClass,
     fieldLabel,
@@ -715,17 +735,151 @@ export function recordSensitiveWriteEvent(
     provenance,
     provenanceMessage,
     timestamp: Date.now(),
-  });
+    tabId,
+  };
+
+  activeTaskSensitiveEntries.push(entry);
+
+  // If not incognito, persist in chrome.storage.session
+  if (!isIncognito && typeof chrome !== 'undefined' && chrome.storage?.session) {
+    try {
+      const key = `sens_ledger:${tabId ?? 0}:${domain.toLowerCase()}`;
+      const existing = ((await chrome.storage.session.get(key))[key] as SensitiveEnteredValue[] | undefined) ?? [];
+      existing.push(entry);
+      await chrome.storage.session.set({ [key]: existing });
+    } catch {
+      // Ignore session storage error
+    }
+  }
 }
 
-export function getRecordedSensitiveEntries(domain?: string): SensitiveEnteredValue[] {
-  if (!domain) return [...activeTaskSensitiveEntries];
-  return activeTaskSensitiveEntries.filter(
-    (e) => e.domain.toLowerCase() === domain.toLowerCase() || domain.toLowerCase().includes(e.domain.toLowerCase()),
-  );
+/**
+ * Retrieves recorded sensitive entries for a domain and/or tab.
+ * Reads from in-memory cache and re-hydrates from chrome.storage.session if worker restarted.
+ */
+export async function getRecordedSensitiveEntries(
+  domain?: string,
+  tabId?: number,
+): Promise<SensitiveEnteredValue[]> {
+  const entries: SensitiveEnteredValue[] = [];
+
+  // 1. In-memory
+  for (const item of activeTaskSensitiveEntries) {
+    const domainMatch =
+      !domain ||
+      item.domain.toLowerCase() === domain.toLowerCase() ||
+      domain.toLowerCase().includes(item.domain.toLowerCase()) ||
+      item.domain.toLowerCase().includes(domain.toLowerCase());
+    const tabMatch = tabId === undefined || item.tabId === undefined || item.tabId === tabId;
+    if (domainMatch && tabMatch) {
+      entries.push(item);
+    }
+  }
+
+  // 2. Read from chrome.storage.session
+  if (typeof chrome !== 'undefined' && chrome.storage?.session) {
+    try {
+      const all = await chrome.storage.session.get(null);
+      for (const [key, val] of Object.entries(all)) {
+        if (key.startsWith('sens_ledger:') && Array.isArray(val)) {
+          const parts = key.split(':');
+          const entryTabId = parts[1] ? parseInt(parts[1], 10) : undefined;
+          const entryDomain = parts.slice(2).join(':');
+
+          const tabMatch = tabId === undefined || entryTabId === undefined || entryTabId === tabId;
+          const domainMatch =
+            !domain ||
+            entryDomain === domain.toLowerCase() ||
+            domain.toLowerCase().includes(entryDomain) ||
+            entryDomain.includes(domain.toLowerCase());
+
+          if (tabMatch && domainMatch) {
+            for (const storedItem of val as SensitiveEnteredValue[]) {
+              const alreadyPresent = entries.some(
+                (e) =>
+                  e.timestamp === storedItem.timestamp &&
+                  e.fieldClass === storedItem.fieldClass &&
+                  e.fieldLabel === storedItem.fieldLabel,
+              );
+              if (!alreadyPresent) {
+                entries.push(storedItem);
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore session storage read error
+    }
+  }
+
+  return entries;
 }
 
-export function clearRecordedSensitiveEntries(): void {
+/**
+ * Cleans up sensitive ledger entries for a closed or navigated tab.
+ */
+export async function cleanupTabLedger(tabId: number): Promise<void> {
+  // 1. Remove from in-memory
+  for (let i = activeTaskSensitiveEntries.length - 1; i >= 0; i--) {
+    if (activeTaskSensitiveEntries[i].tabId === tabId) {
+      activeTaskSensitiveEntries.splice(i, 1);
+    }
+  }
+
+  // 2. Remove from chrome.storage.session
+  if (typeof chrome !== 'undefined' && chrome.storage?.session) {
+    try {
+      const all = await chrome.storage.session.get(null);
+      const keysToRemove: string[] = [];
+      for (const key of Object.keys(all)) {
+        if (key.startsWith(`sens_ledger:${tabId}:`)) {
+          keysToRemove.push(key);
+        }
+      }
+      if (keysToRemove.length > 0) {
+        await chrome.storage.session.remove(keysToRemove);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+/**
+ * Completely clears all sensitive entries across memory and session storage.
+ */
+export async function clearRecordedSensitiveEntries(): Promise<void> {
   activeTaskSensitiveEntries.length = 0;
+  if (typeof chrome !== 'undefined' && chrome.storage?.session) {
+    try {
+      const all = await chrome.storage.session.get(null);
+      const keysToRemove = Object.keys(all).filter((k) => k.startsWith('sens_ledger:'));
+      if (keysToRemove.length > 0) {
+        await chrome.storage.session.remove(keysToRemove);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+/**
+ * Clears only in-memory entries for testing worker restart survival.
+ */
+export function clearInMemoryLedgerForTest(): void {
+  activeTaskSensitiveEntries.length = 0;
+}
+
+// ── Tab Lifecycle Listeners ──────────────────────────────────────────────────
+if (typeof chrome !== 'undefined') {
+  chrome.tabs?.onRemoved?.addListener((tabId) => {
+    void cleanupTabLedger(tabId).catch(() => {});
+  });
+  chrome.webNavigation?.onBeforeNavigate?.addListener((details) => {
+    if (details.frameId === 0) {
+      void cleanupTabLedger(details.tabId).catch(() => {});
+    }
+  });
 }
 

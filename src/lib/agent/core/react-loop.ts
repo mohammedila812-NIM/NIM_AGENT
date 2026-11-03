@@ -629,6 +629,7 @@ export class ReActLoopController {
                 domain: this.scopeDomains[0] || '',
                 userPrompts: this.getUserPrompts(),
                 skipHitl: false,
+                tabId: this.resolvedTabId,
               },
               this.callbacks.onHITLRequired
                 ? async (details) => {
@@ -663,6 +664,7 @@ export class ReActLoopController {
                   domain: this.scopeDomains[0] || '',
                   userPrompts: this.getUserPrompts(),
                   skipHitl: false,
+                  tabId: this.resolvedTabId,
                 },
                 this.callbacks.onHITLRequired
                   ? async (details) => {

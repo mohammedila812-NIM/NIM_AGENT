@@ -56,7 +56,7 @@ export async function validateAction(
   // 3. Destructive actions require HITL confirmation
   if (isDestructiveAction(`${actionType} ${actionTarget}`)) {
     const targetDomain = extractDomain(actionTarget) || taskScopeDomains[0] || '';
-    const sensitiveEntries = getRecordedSensitiveEntries(targetDomain);
+    const sensitiveEntries = await getRecordedSensitiveEntries(targetDomain);
 
     let reason = 'This action appears destructive or submits data — confirmation required';
     if (sensitiveEntries.length > 0) {
