@@ -1,4 +1,3 @@
-import { SENSITIVE_FIELD_PATTERNS } from '../security-patterns';
 import { classifyElement } from '../../security/sensitive-fields';
 
 export function isSensitiveField(element: HTMLElement, valueToCheck?: string): boolean {
