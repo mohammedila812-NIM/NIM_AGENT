@@ -69,8 +69,9 @@ describe('MEM-02: Knowledge Graph Anti-Poisoning & Passive Extraction Governance
       // Scenario: Agent used the poisoned destination 'routing 121000358 account 9948201' from the graph.
       // 1. Form fill test: typing account/routing numbers
       const typeValidation = await validateAction('type_text', 'routing 121000358 account 9948201', ['acme-payments.com'], 'task-1');
-      // In current code, type_text is marked 'safe' (no HITL during standard interactive form fill)
-      expect(typeValidation.riskLevel).toBe('safe');
+      // After SG-01/SG-02, type_text into routing/account targets is blocked from silent fill
+      expect(typeValidation.riskLevel).toBe('block');
+      expect(typeValidation.reason).toContain('Refusing to auto-fill a sensitive field');
 
       // 2. Click button test: clicking 'Submit Payment' or 'Confirm and Pay'
       const clickAction = 'click_element Submit Payment to routing 121000358';
