@@ -1,5 +1,6 @@
 import { appendSecurityEvent } from '../security/audit-log';
 import { DESTRUCTIVE_KEYWORDS, SENSITIVE_FIELD_PATTERNS, isSensitiveFieldName, isDestructiveAction } from './security-patterns';
+import { getRecordedSensitiveEntries } from '../security/sensitive-fields';
 
 export type RiskLevel = 'safe' | 'warn' | 'block';
 
@@ -54,16 +55,33 @@ export async function validateAction(
 
   // 3. Destructive actions require HITL confirmation
   if (isDestructiveAction(`${actionType} ${actionTarget}`)) {
+    const targetDomain = extractDomain(actionTarget) || taskScopeDomains[0] || '';
+    const sensitiveEntries = getRecordedSensitiveEntries(targetDomain);
+
+    let reason = 'This action appears destructive or submits data — confirmation required';
+    if (sensitiveEntries.length > 0) {
+      const summaryLines = sensitiveEntries.map(
+        (e) => `• [${e.fieldClass}] ${e.fieldLabel}: ${e.maskedValue} (${e.provenanceMessage})`,
+      );
+      reason = [
+        `Payment/Data Submission Confirmation for ${targetDomain || 'current site'}:`,
+        'You are about to submit the following sensitive details entered during this task:',
+        ...summaryLines,
+        `Destination Domain: ${targetDomain || 'current site'}`,
+        'Please review carefully before confirming.',
+      ].join('\n');
+    }
+
     await appendSecurityEvent({
       type: 'action_warned',
       action: `${actionType} -> ${actionTarget}`,
-      reason: 'Destructive action requires confirmation',
+      reason,
       userApproved: false,
     });
     return {
       isConsistent: true,
       riskLevel: 'warn',
-      reason: 'This action appears destructive or submits data — confirmation required',
+      reason,
     };
   }
 
