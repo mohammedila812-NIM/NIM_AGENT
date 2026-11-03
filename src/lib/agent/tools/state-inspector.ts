@@ -1,3 +1,5 @@
+import { redactSensitiveText } from '../../security/redact';
+
 export type StateTarget = 'next_data' | 'json_ld' | 'nuxt_state' | 'open_graph' | 'custom';
 
 export interface StateInspectorOptions {
@@ -222,6 +224,8 @@ export function formatInspectedState(result: StateInspectorResult): string {
   } catch {
     formatted = String(result.data);
   }
+
+  formatted = redactSensitiveText(formatted);
 
   if (formatted.length > 8000) {
     formatted = `${formatted.slice(0, 8000)}\n\n[... truncated ${formatted.length - 8000} characters ...]`;

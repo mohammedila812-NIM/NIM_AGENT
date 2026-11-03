@@ -1,5 +1,7 @@
 /** Page-context extraction — runs inside the tab via content script injection. */
 
+import { classifyFieldString } from '../../security/sensitive-fields';
+
 export interface InteractiveElement {
   index: number;
   kind: string;
@@ -63,7 +65,10 @@ function isVisible(el: Element): boolean {
 function getAssociatedLabel(el: Element): string {
   const id = el.getAttribute('id');
   if (id) {
-    const labelEl = document.querySelector(`label[for="${CSS.escape(id)}"]`);
+    const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(id)
+      : id.replace(/["\\]/g, '\\$&');
+    const labelEl = document.querySelector(`label[for="${safeId}"]`);
     if (labelEl?.textContent) {
       return labelEl.textContent.replace(/\s+/g, ' ').trim();
     }
@@ -183,8 +188,15 @@ export function extractPageState(focusSelector?: string): PageState {
     if (inputEl.required) entry.required = true;
     if (inputEl.type === 'checkbox' || inputEl.type === 'radio') {
       entry.checked = inputEl.checked;
-    } else if (inputEl.value && inputEl.type !== 'password') {
-      entry.value = inputEl.value.slice(0, 40);
+    } else if (inputEl.value) {
+      const auto = inputEl.getAttribute('autocomplete') || '';
+      const desc = `${auto} ${inputEl.name || ''} ${inputEl.id || ''} ${label} ${inputEl.type || ''}`;
+      const classification = classifyFieldString(desc, inputEl.value);
+      if (classification.isSensitive) {
+        entry.value = `[REDACTED ${classification.fieldClass || 'sensitive'}, ${inputEl.value.length} chars]`;
+      } else if (inputEl.type !== 'password') {
+        entry.value = inputEl.value.slice(0, 40);
+      }
     }
 
     if (selectEl.options?.length) {

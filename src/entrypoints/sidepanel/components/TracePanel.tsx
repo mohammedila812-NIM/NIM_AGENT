@@ -3,6 +3,7 @@ import { Activity, Undo2, Save, Terminal, ChevronDown, ChevronRight, Check, File
 import { extractMacroDomains } from '../../../lib/agent/macro-executor';
 import { isTabIncognito } from '../../../lib/security/incognito';
 import { saveMacro } from '../../../lib/storage/tasks';
+import { redactObject, redactSensitiveText } from '../../../lib/security/redact';
 import { exportWorkflowToVFS } from '../../../lib/export/playwright-generator';
 
 interface TraceStep {
@@ -315,7 +316,7 @@ export const TracePanel: React.FC<TracePanelProps> = ({
                         Arguments
                       </span>
                       <pre className="mt-0.5 bg-slate-950 p-2 rounded text-[11px] font-mono text-slate-300 overflow-x-auto border border-slate-800">
-                        {JSON.stringify(step.toolArgs, null, 2)}
+                        {JSON.stringify(redactObject(step.toolArgs), null, 2)}
                       </pre>
                     </div>
                   )}
@@ -327,7 +328,7 @@ export const TracePanel: React.FC<TracePanelProps> = ({
                         Observation
                       </span>
                       <pre className="mt-0.5 bg-slate-950 p-2 rounded text-[11px] font-mono text-slate-300 overflow-x-auto border border-slate-800 whitespace-pre-wrap">
-                        {step.result}
+                        {redactSensitiveText(step.result)}
                       </pre>
                     </div>
                   )}

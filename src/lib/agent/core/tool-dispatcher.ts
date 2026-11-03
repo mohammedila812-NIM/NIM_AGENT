@@ -85,6 +85,7 @@ import {
 } from '../specialist/tools';
 import { validateAction } from '../action-validator';
 import { classifyFieldString, maskSensitiveValue } from '../../security/sensitive-fields';
+import { redactSensitiveText } from '../../security/redact';
 
 export interface ToolExecutionContext {
   taskId: string;
@@ -397,8 +398,28 @@ export class ToolDispatcher {
               if (label) parts.push(`label="${label}"`);
               if (inputEl.name) parts.push(`name="${inputEl.name}"`);
               if (inputEl.required) parts.push('required');
-              if (inputEl.value && tag === 'input' && inputEl.type !== 'password') {
-                parts.push(`value="${inputEl.value.slice(0, 30)}"`);
+              if (inputEl.value && tag === 'input') {
+                const auto = (inputEl.getAttribute('autocomplete') || '').toLowerCase();
+                const name = (inputEl.name || '').toLowerCase();
+                const id = (inputEl.id || '').toLowerCase();
+                const lbl = (label || '').toLowerCase();
+                const desc = `${auto} ${name} ${id} ${lbl} ${inputEl.type || ''}`;
+                const isSensitive = inputEl.type === 'password' || /(?:card|cc[-_\s]?num|cvv|cvc|expir|routing|bank[-_\s]?acc|iban|swift|upi|vpa|wallet|ssn|pass)/i.test(desc);
+                if (isSensitive) {
+                  let sensClass = 'sensitive';
+                  if (/card|cc[-_\s]?num/i.test(desc)) sensClass = 'card_number';
+                  else if (/cvv|cvc/i.test(desc)) sensClass = 'card_cvv';
+                  else if (/expir/i.test(desc)) sensClass = 'card_expiry';
+                  else if (/routing/i.test(desc)) sensClass = 'routing_code';
+                  else if (/bank|acc/i.test(desc)) sensClass = 'bank_account';
+                  else if (/upi|vpa/i.test(desc)) sensClass = 'upi_vpa';
+                  else if (/wallet/i.test(desc)) sensClass = 'crypto_wallet';
+                  else if (/ssn/i.test(desc)) sensClass = 'government_id';
+                  else if (inputEl.type === 'password' || /pass/i.test(desc)) sensClass = 'password';
+                  parts.push(`value="[REDACTED ${sensClass}, ${inputEl.value.length} chars]"`);
+                } else {
+                  parts.push(`value="${inputEl.value.slice(0, 30)}"`);
+                }
               }
               if (tag === 'select') {
                 const sel = el as HTMLSelectElement;
@@ -1352,7 +1373,7 @@ Respond ONLY with valid JSON.`;
           return `SECURITY_BLOCKED: Table quarantine check failed from ${pageUrl}: ${(err as Error).message}`;
         }
 
-        const tableOutput = `EXTRACTED TABLE (${res.rowCount} rows):\nHeaders: ${res.headers.join(', ')}\n\nCSV DATA:\n${sanitizedCsv}`;
+        const tableOutput = `EXTRACTED TABLE (${res.rowCount} rows):\nHeaders: ${res.headers.join(', ')}\n\nCSV DATA:\n${redactSensitiveText(sanitizedCsv)}`;
         return wrapUntrustedContent(tableOutput, pageUrl);
       }
 
@@ -1618,7 +1639,7 @@ Respond ONLY with valid JSON.`;
         if (tool.annotateWithMarks !== false) {
           dataUrl = await captureViewportWithMarks(tabId);
         } else {
-          dataUrl = await captureViewport();
+          dataUrl = await captureViewport(tabId);
         }
 
         return `[IMAGE_DATA:${dataUrl}] Viewport screenshot captured successfully. Reason: ${tool.reason}`;
@@ -1686,7 +1707,7 @@ Respond ONLY with valid JSON.`;
         // Active model DOES support vision: capture viewport and query multimodal vision LLM
         let dataUrl: string;
         try {
-          dataUrl = await captureViewport();
+          dataUrl = await captureViewport(tabId);
         } catch (err) {
           return `Visual inspection failed: Unable to capture tab screenshot (${err instanceof Error ? err.message : String(err)}).`;
         }

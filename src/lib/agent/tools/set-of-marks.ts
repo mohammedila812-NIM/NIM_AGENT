@@ -102,10 +102,18 @@ export async function removeSetOfMarksOverlay(tabId: number): Promise<void> {
   }
 }
 
+import { applySensitiveMasks, removeSensitiveMasks } from './screenshot';
+
 /**
  * Helper to capture a Set-of-Marks annotated viewport screenshot.
  */
 export async function captureViewportWithMarks(tabId: number): Promise<string> {
+  const maskResult = await applySensitiveMasks(tabId);
+  if (maskResult.hasUnmaskableFrame) {
+    await removeSensitiveMasks(tabId);
+    throw new Error(`VISION_CAPTURE_SKIPPED: ${maskResult.unmaskableReason || 'Cross-origin payment iframe detected on page'}. Vision capture is skipped while sensitive payment frames are present.`);
+  }
+
   await injectSetOfMarksOverlay(tabId);
   try {
     const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -122,5 +130,6 @@ export async function captureViewportWithMarks(tabId: number): Promise<string> {
     return dataUrl;
   } finally {
     await removeSetOfMarksOverlay(tabId);
+    await removeSensitiveMasks(tabId);
   }
 }

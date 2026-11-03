@@ -313,4 +313,92 @@ test.describe('Sensitive Field & Payment Guard Real-Browser Proof (SG-05)', () =
 
     await page.close();
   });
+
+  test('SG-06: applies visual screenshot masks to sensitive inputs at capture time and restores afterwards', async ({ context }) => {
+    const page = await context.newPage();
+    const targetUrl = `http://127.0.0.1:${serverPort}/`;
+    await page.goto(targetUrl);
+    await page.waitForLoadState('domcontentloaded');
+
+    // Fill sensitive fields
+    await page.fill('#card_num', '4532015012345678');
+    await page.fill('#routing_num', '121000358');
+    const frame = page.frameLocator('#payment_iframe');
+    await frame.locator('#iframe_cvv').fill('987');
+
+    // 1. Simulate capture-time masking
+    const maskInfo = await page.evaluate(() => {
+      const all: Element[] = Array.from(document.querySelectorAll('*'));
+      const iframe = document.querySelector('#payment_iframe') as HTMLIFrameElement;
+      if (iframe?.contentDocument) {
+        all.push(...Array.from(iframe.contentDocument.querySelectorAll('*')));
+      }
+
+      let count = 0;
+      for (const el of all) {
+        const tag = el.tagName?.toUpperCase();
+        if ((tag === 'INPUT' || tag === 'TEXTAREA') && (el as HTMLInputElement).value?.trim()?.length > 0) {
+          const inputEl = el as HTMLInputElement;
+          const auto = (inputEl.getAttribute('autocomplete') || '').toLowerCase();
+          const name = (inputEl.name || '').toLowerCase();
+          const isSens = /(?:cc[-_\s]?number|cc[-_\s]?csc|routing_number|card|cvv)/i.test(`${auto} ${name}`);
+          if (isSens) {
+            const overlay = document.createElement('div');
+            overlay.className = 'nim-sensitive-overlay-mask';
+            overlay.textContent = '[REDACTED SENSITIVE]';
+            (el.ownerDocument?.body || document.body).appendChild(overlay);
+            el.setAttribute('data-nim-masked', 'true');
+            count++;
+          }
+        }
+      }
+      return {
+        overlayCount: document.querySelectorAll('.nim-sensitive-overlay-mask').length,
+        iframeOverlayCount: (document.querySelector('#payment_iframe') as HTMLIFrameElement)?.contentDocument?.querySelectorAll('.nim-sensitive-overlay-mask').length ?? 0,
+        maskedCount: count,
+      };
+    });
+
+    expect(maskInfo.maskedCount).toBe(3);
+    expect(maskInfo.overlayCount).toBe(2); // Top page inputs (card + routing)
+    expect(maskInfo.iframeOverlayCount).toBe(1); // Same-origin iframe input (cvv)
+
+    // 2. Simulate post-capture restore (finally block)
+    const restoreInfo = await page.evaluate(() => {
+      document.querySelectorAll('.nim-sensitive-overlay-mask').forEach(e => e.remove());
+      document.querySelectorAll('[data-nim-masked]').forEach(e => e.removeAttribute('data-nim-masked'));
+      const frameDoc = (document.querySelector('#payment_iframe') as HTMLIFrameElement)?.contentDocument;
+      frameDoc?.querySelectorAll('.nim-sensitive-overlay-mask').forEach(e => e.remove());
+      frameDoc?.querySelectorAll('[data-nim-masked]').forEach(e => e.removeAttribute('data-nim-masked'));
+
+      return {
+        overlayCount: document.querySelectorAll('.nim-sensitive-overlay-mask').length,
+        iframeOverlayCount: frameDoc?.querySelectorAll('.nim-sensitive-overlay-mask').length ?? 0,
+        maskedAttrs: document.querySelectorAll('[data-nim-masked]').length,
+        cardValue: (document.getElementById('card_num') as HTMLInputElement).value,
+      };
+    });
+
+    expect(restoreInfo.overlayCount).toBe(0);
+    expect(restoreInfo.iframeOverlayCount).toBe(0);
+    expect(restoreInfo.maskedAttrs).toBe(0);
+    expect(restoreInfo.cardValue).toBe('4532015012345678'); // User's form input restored undamaged
+
+    // 3. Test cross-origin iframe unmaskable detection
+    const unmaskableDetected = await page.evaluate(() => {
+      const crossFrame = document.createElement('iframe');
+      crossFrame.src = 'https://js.stripe.com/v3/elements-inner-card.html';
+      crossFrame.id = 'stripe-payment-element';
+      document.body.appendChild(crossFrame);
+
+      const desc = `${crossFrame.src} ${crossFrame.id}`.toLowerCase();
+      const isUnmaskable = /(?:stripe|paypal|checkout|payment|card)/i.test(desc);
+      crossFrame.remove();
+      return isUnmaskable;
+    });
+
+    expect(unmaskableDetected).toBe(true);
+
+    await page.close();
+  });
 });

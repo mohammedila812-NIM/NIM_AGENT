@@ -1,5 +1,6 @@
 import { isTabIncognito } from '../security/incognito';
 import { classifyFieldString } from '../security/sensitive-fields';
+import { redactSensitiveText } from '../security/redact';
 
 export type TaskStatus = 'queued' | 'running' | 'paused' | 'done' | 'error' | 'hitl_waiting' | 'plan_preview';
 
@@ -165,7 +166,7 @@ export async function appendResearchNote(note: Omit<ResearchNote, 'id' | 'timest
     id: note.id ?? crypto.randomUUID(),
     sourceUrl: note.sourceUrl,
     sourceTitle: note.sourceTitle || 'Web Research Note',
-    summary: note.summary,
+    summary: redactSensitiveText(note.summary),
     timestamp: note.timestamp ?? Date.now(),
   };
   const updated = [newNote, ...existing].slice(0, MAX_RESEARCH_NOTES);

@@ -8,6 +8,7 @@
  */
 
 import { isTabIncognito } from '../security/incognito';
+import { redactSensitiveText } from '../security/redact';
 
 export type WatchType = 'element_text' | 'price' | 'dom_selector' | 'macro' | 'llm_condition';
 
@@ -123,6 +124,7 @@ export async function saveWatch(watch: WatchTarget): Promise<void> {
     ...watch,
     intervalSeconds,
     intervalMinutes: periodInMinutes,
+    lastSnapshot: watch.lastSnapshot ? redactSensitiveText(watch.lastSnapshot) : watch.lastSnapshot,
     updatedAt: Date.now(),
   };
 

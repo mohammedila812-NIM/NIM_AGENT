@@ -462,7 +462,16 @@ export function sentinelInjectedWatcher(
     const rawText = ((targetEl as HTMLElement).innerText || targetEl.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 10000);
     const hash = fastHash(rawText);
     const deepCount = targetEl.children.length;
-    const val = (targetEl as HTMLInputElement).value;
+    let val = (targetEl as HTMLInputElement).value;
+    if (val && typeof val === 'string') {
+      const auto = (targetEl.getAttribute('autocomplete') || '').toLowerCase();
+      const name = ((targetEl as HTMLInputElement).name || '').toLowerCase();
+      const id = (targetEl.id || '').toLowerCase();
+      const desc = `${auto} ${name} ${id} ${(targetEl as HTMLInputElement).type || ''}`;
+      if ((targetEl as HTMLInputElement).type === 'password' || /(?:card|cc[-_\s]?num|cvv|cvc|expir|routing|bank[-_\s]?acc|iban|swift|upi|vpa|wallet|ssn|pass)/i.test(desc)) {
+        val = `[REDACTED sensitive, ${val.length} chars]`;
+      }
+    }
     const attrStr = Array.from(targetEl.attributes).map(a => `${a.name}=${a.value}`).join(';');
     return { text: rawText.slice(0, 500), hash, deepCount, val, attrStr };
   }

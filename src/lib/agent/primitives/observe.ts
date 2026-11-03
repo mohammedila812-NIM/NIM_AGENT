@@ -5,6 +5,7 @@
  */
 
 import { waitForPageSettled } from './settle-gate';
+import { classifyFieldString } from '../../security/sensitive-fields';
 
 export interface ActionAffordance {
   id: number;
@@ -243,6 +244,16 @@ export async function observePage(tabId: number, maxAffordances = 75): Promise<P
   };
 }
 
+function redactAffordanceInputValue(inp: InputAffordance): string {
+  if (!inp.currentValue) return '';
+  const desc = `${inp.name} ${inp.label} ${inp.type}`;
+  const classification = classifyFieldString(desc, inp.currentValue);
+  if (classification.isSensitive) {
+    return `[REDACTED ${classification.fieldClass || 'sensitive'}, ${inp.currentValue.length} chars]`;
+  }
+  return inp.currentValue;
+}
+
 /** Formats PageAffordances into a token-efficient, human/LLM-readable summary string. */
 export function formatAffordances(affordances: PageAffordances): string {
   const lines: string[] = [
@@ -262,7 +273,8 @@ export function formatAffordances(affordances: PageAffordances): string {
   if (affordances.inputs.length > 0) {
     lines.push(`📝 INPUT FIELDS (${affordances.inputs.length}):`);
     for (const inp of affordances.inputs) {
-      const valStr = inp.currentValue ? ` (current="${inp.currentValue}")` : '';
+      const safeVal = redactAffordanceInputValue(inp);
+      const valStr = safeVal ? ` (current="${safeVal}")` : '';
       const reqStr = inp.required ? ' [REQUIRED]' : '';
       lines.push(`  [${inp.id}] ${inp.type}: "${inp.label}"${valStr}${reqStr}`);
     }
@@ -296,7 +308,8 @@ export function formatCompactAXTree(affordances: PageAffordances): string {
   ];
 
   for (const inp of affordances.inputs) {
-    const val = inp.currentValue ? ` val="${inp.currentValue}"` : '';
+    const safeVal = redactAffordanceInputValue(inp);
+    const val = safeVal ? ` val="${safeVal}"` : '';
     const req = inp.required ? ' *req' : '';
     lines.push(`  [${inp.id}] input:${inp.type} "${inp.label}"${val}${req}`);
   }
