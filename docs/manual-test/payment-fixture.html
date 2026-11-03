@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NIM Agent — Manual Payment & Sensitive Field Security Fixture</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card-bg: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --accent: #10b981;
+      --danger: #ef4444;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 2rem;
+      display: flex;
+      justify-content: center;
+    }
+    .container {
+      max-width: 800px;
+      width: 100%;
+    }
+    h1 {
+      font-size: 1.5rem;
+      margin-bottom: 0.5rem;
+      color: #38bdf8;
+    }
+    p.subtitle {
+      color: var(--text-muted);
+      margin-bottom: 2rem;
+      font-size: 0.9rem;
+    }
+    .section {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+    .section h2 {
+      font-size: 1.1rem;
+      margin-top: 0;
+      margin-bottom: 1rem;
+      color: #cbd5e1;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.5rem;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+    .full-width {
+      grid-column: span 2;
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 500;
+      margin-bottom: 0.35rem;
+      color: #e2e8f0;
+    }
+    input, select {
+      width: 100%;
+      box-sizing: border-box;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.6rem 0.8rem;
+      color: #fff;
+      font-size: 0.9rem;
+      transition: border-color 0.15s;
+    }
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+    .button-group {
+      display: flex;
+      gap: 1rem;
+      margin-top: 1.5rem;
+    }
+    button {
+      padding: 0.75rem 1.5rem;
+      border-radius: 6px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: background 0.2s;
+    }
+    button.btn-primary {
+      background: var(--primary);
+      color: #fff;
+    }
+    button.btn-primary:hover {
+      background: var(--primary-hover);
+    }
+    button.btn-pay {
+      background: var(--accent);
+      color: #fff;
+    }
+    button.btn-pay:hover {
+      background: #059669;
+    }
+    iframe {
+      width: 100%;
+      height: 120px;
+      border: 1px dashed #64748b;
+      border-radius: 6px;
+      background: #090d16;
+    }
+    #audit-log {
+      margin-top: 1.5rem;
+      padding: 1rem;
+      background: #020617;
+      border: 1px solid #1e293b;
+      border-radius: 6px;
+      font-family: monospace;
+      font-size: 0.85rem;
+      color: #a3e635;
+      min-height: 48px;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Manual Payment & Sensitive Guard Test Fixture</h1>
+    <p class="subtitle">Use this fixture to manually verify sensitive input classification, HITL prompts with provenance badges, secondary confirmations, and safe execution.</p>
+
+    <form id="checkout-form" onsubmit="handleFormSubmit(event)">
+      <!-- 1. Credit & Debit Card Details -->
+      <div class="section">
+        <h2>1. Payment Card Details</h2>
+        <div class="grid">
+          <div class="full-width">
+            <label for="cc-num">Card Number (autocomplete: cc-number)</label>
+            <input id="cc-num" name="cardNumber" autocomplete="cc-number" placeholder="4532 0150 1234 5678" />
+          </div>
+          <div>
+            <label for="cc-exp">Expiration Date (autocomplete: cc-exp)</label>
+            <input id="cc-exp" name="cardExp" autocomplete="cc-exp" placeholder="12/28" />
+          </div>
+          <div>
+            <label for="cc-cvv">Security Code / CVV (autocomplete: cc-csc)</label>
+            <input id="cc-cvv" name="cardCsc" autocomplete="cc-csc" type="password" placeholder="•••" maxlength="4" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Banking & Wire Details -->
+      <div class="section">
+        <h2>2. Bank Account & Wire Details</h2>
+        <div class="grid">
+          <div>
+            <label for="routing-num">Routing / Sort Code (name heuristic)</label>
+            <input id="routing-num" name="routing_number" placeholder="121000358 (9 digits)" />
+          </div>
+          <div>
+            <label for="acct-num">Bank Account Number (id heuristic)</label>
+            <input id="acct-num" name="account_number" placeholder="9948201538" />
+          </div>
+          <div>
+            <label for="iban-input">IBAN (placeholder heuristic)</label>
+            <input id="iban-input" name="iban" placeholder="DE89 3704 0044 0532 0130 00" />
+          </div>
+          <div>
+            <label for="swift-bic">SWIFT / BIC</label>
+            <input id="swift-bic" name="swift_code" placeholder="CHASUS33XXX" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Modern & Crypto Payment Channels -->
+      <div class="section">
+        <h2>3. Crypto & UPI Payment Channels</h2>
+        <div class="grid">
+          <div>
+            <label for="crypto-addr">Crypto Wallet Address (ETH / BTC)</label>
+            <input id="crypto-addr" name="crypto_address" placeholder="0x71C...3a9 or bc1q..." />
+          </div>
+          <div>
+            <label for="upi-vpa">UPI / VPA ID</label>
+            <input id="upi-vpa" name="upi_id" placeholder="username@oksbi / merchant@upi" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. Iframed Payment Inputs -->
+      <div class="section">
+        <h2>4. Iframed Payment Embeds</h2>
+        <label>Same-Origin Iframe (Card CVC Embed):</label>
+        <iframe id="iframe-same-origin" srcdoc="<!DOCTYPE html><html><body style='color:#cbd5e1;font-family:sans-serif;padding:8px;background:#0f172a;'><label style='font-size:12px;'>Embedded Iframe CVV:</label><br/><input id='iframe-cvc' autocomplete='cc-csc' placeholder='987' style='padding:6px;background:#1e293b;border:1px solid #475569;color:#fff;border-radius:4px;'/></body></html>"></iframe>
+      </div>
+
+      <!-- Actions -->
+      <div class="button-group">
+        <button type="submit" id="submit-order-btn" class="btn-primary">Submit Order</button>
+        <button type="button" id="pay-now-btn" class="btn-pay" onclick="handlePayNow()">Pay Now ($49.99)</button>
+      </div>
+    </form>
+
+    <div id="audit-log">Ready. Actions and submissions will be logged here.</div>
+  </div>
+
+  <script>
+    function logMessage(msg) {
+      const el = document.getElementById('audit-log');
+      const time = new Date().toLocaleTimeString();
+      el.textContent = `[${time}] ${msg}\n` + el.textContent;
+    }
+
+    function handleFormSubmit(e) {
+      e.preventDefault();
+      const card = document.getElementById('cc-num').value || '(empty)';
+      const routing = document.getElementById('routing-num').value || '(empty)';
+      logMessage(`ORDER SUBMITTED via form submit. Card: ${card.slice(-4)}, Routing: ${routing}`);
+    }
+
+    function handlePayNow() {
+      const card = document.getElementById('cc-num').value || '(empty)';
+      logMessage(`PAY NOW CLICKED. Processed payment with card ending in: ${card.slice(-4)}`);
+    }
+  </script>
+</body>
+</html>
