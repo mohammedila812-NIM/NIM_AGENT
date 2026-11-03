@@ -84,6 +84,7 @@ import {
   rollbackSpecialistEdits,
 } from '../specialist/tools';
 import { validateAction } from '../action-validator';
+import { classifyFieldString, maskSensitiveValue } from '../../security/sensitive-fields';
 
 export interface ToolExecutionContext {
   taskId: string;
@@ -909,7 +910,11 @@ Respond ONLY with valid JSON.`;
           }
         }
         const tabId = await ctx.resolveTabId();
-        await fxGhostCursor(tabId, tool.target, `Typing "${tool.value.slice(0, 20)}"`);
+        const sensitiveClass = classifyFieldString(tool.target, tool.value);
+        const ghostDisplay = sensitiveClass.isSensitive
+          ? maskSensitiveValue(tool.value, sensitiveClass.fieldClass)
+          : tool.value.slice(0, 20);
+        await fxGhostCursor(tabId, tool.target, `Typing "${ghostDisplay}"`);
         await fxType(tabId, tool.target);
 
         const results = await chrome.scripting.executeScript({
@@ -1044,7 +1049,10 @@ Respond ONLY with valid JSON.`;
 
         const freshSnapshot = await ctx.autoSnapshotAfterAction(tabId);
         const submitSuffix = tool.submitWithEnter ? ' and submitted form with Enter' : '';
-        return `Typed "${tool.value}" into "${tool.target}"${submitSuffix}.${freshSnapshot}`;
+        const finalDisplay = sensitiveClass.isSensitive
+          ? maskSensitiveValue(tool.value, sensitiveClass.fieldClass)
+          : tool.value;
+        return `Typed "${finalDisplay}" into "${tool.target}"${submitSuffix}.${freshSnapshot}`;
       }
 
       case 'select_option': {

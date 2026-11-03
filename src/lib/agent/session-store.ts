@@ -1,5 +1,6 @@
 import { type StoredTask } from '../storage/tasks';
 import { isTabIncognito } from '../security/incognito';
+import { redactSensitiveText } from '../security/redact';
 
 /**
  * Session Store — Two-Tier On-Demand Session Recall
@@ -84,7 +85,7 @@ export async function writeTurn(
 
   const newTurn: SessionTurn = {
     ...turn,
-    content: sanitizedContent,
+    content: redactSensitiveText(sanitizedContent),
     timestamp: Date.now(),
     taskId,
   };

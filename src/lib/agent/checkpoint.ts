@@ -1,6 +1,8 @@
 import type { ChatMessage } from '../llm/types';
 import type { AgentAction } from '../messaging/protocol';
 import { isTabIncognito } from '../security/incognito';
+import { redactSensitiveText } from '../security/redact';
+import { classifyFieldString, maskSensitiveValue } from '../security/sensitive-fields';
 
 export type CheckpointStatus = 'running' | 'paused' | 'hitl_waiting' | 'plan_preview' | 'done' | 'error';
 
@@ -19,11 +21,40 @@ export interface AgentCheckpoint {
 
 const PREFIX = 'checkpoint:';
 
+function sanitizeCheckpointForStorage(cp: AgentCheckpoint): AgentCheckpoint {
+  const sanitizedTranscript = cp.transcript.map((msg) => {
+    if (typeof msg.content === 'string') {
+      return { ...msg, content: redactSensitiveText(msg.content) };
+    }
+    return msg;
+  });
+
+  const sanitizedActionLog = cp.actionLog.map((entry) => {
+    const action = { ...entry.action } as any;
+    if (action.tool === 'type_text' && action.value) {
+      const fieldDesc = `${action.target || ''} ${action.selector || ''}`;
+      const classification = classifyFieldString(fieldDesc, action.value);
+      if (classification.isSensitive) {
+        action.value = maskSensitiveValue(action.value, classification.fieldClass);
+      }
+    }
+    return { ...entry, action };
+  });
+
+  return {
+    ...cp,
+    transcript: sanitizedTranscript,
+    actionLog: sanitizedActionLog,
+    timestamp: Date.now(),
+  };
+}
+
 export async function saveCheckpoint(cp: AgentCheckpoint): Promise<void> {
   if (await isTabIncognito()) {
     return;
   }
-  await chrome.storage.local.set({ [`${PREFIX}${cp.taskId}`]: { ...cp, timestamp: Date.now() } });
+  const cleanCp = sanitizeCheckpointForStorage(cp);
+  await chrome.storage.local.set({ [`${PREFIX}${cp.taskId}`]: cleanCp });
 }
 
 export async function loadCheckpoint(taskId: string): Promise<AgentCheckpoint | null> {

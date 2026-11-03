@@ -6,6 +6,7 @@
  */
 
 import { vfs } from '../workspace/vfs';
+import { classifyFieldString } from '../security/sensitive-fields';
 
 export interface RecordedAction {
   action: {
@@ -107,7 +108,13 @@ export function generatePlaywrightTypeScript(
         const selector = formatLocator(act.selector || act.target || '');
         const val = act.value ?? '';
         lines.push(`  // Type text`);
-        lines.push(`  await page.locator('${escapeString(selector)}').first().fill('${escapeString(val)}');`);
+        const targetDesc = `${act.selector || ''} ${act.target || ''}`;
+        const isSensitive = classifyFieldString(targetDesc, val).isSensitive;
+        if (isSensitive) {
+          lines.push(`  await page.locator('${escapeString(selector)}').first().fill(process.env.PAYMENT_SECRET || '<REDACTED_SENSITIVE>');`);
+        } else {
+          lines.push(`  await page.locator('${escapeString(selector)}').first().fill('${escapeString(val)}');`);
+        }
         if (act.submitWithEnter) {
           lines.push(`  await page.keyboard.press('Enter');`);
         }
@@ -194,6 +201,7 @@ export function generatePlaywrightPython(
 ): string {
   const lines: string[] = [
     `from playwright.sync_api import sync_playwright, expect`,
+    `import os`,
     '',
     `def run_workflow():`,
     `    with sync_playwright() as p:`,
@@ -227,7 +235,13 @@ export function generatePlaywrightPython(
         const selector = formatLocator(act.selector || act.target || '');
         const val = act.value ?? '';
         lines.push(`        # Type text`);
-        lines.push(`        page.locator('${escapeString(selector)}').first.fill('${escapeString(val)}')`);
+        const targetDesc = `${act.selector || ''} ${act.target || ''}`;
+        const isSensitive = classifyFieldString(targetDesc, val).isSensitive;
+        if (isSensitive) {
+          lines.push(`        page.locator('${escapeString(selector)}').first.fill(os.environ.get('PAYMENT_SECRET', '<REDACTED_SENSITIVE>'))`);
+        } else {
+          lines.push(`        page.locator('${escapeString(selector)}').first.fill('${escapeString(val)}')`);
+        }
         if (act.submitWithEnter) {
           lines.push(`        page.keyboard.press('Enter')`);
         }

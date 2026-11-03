@@ -48,6 +48,15 @@ const SENSITIVE_KV_PATTERN = new RegExp(
 // Storage & URL query key patterns that hold tokens or secrets
 const SENSITIVE_KEY_PATTERN = /token|auth|session|secret|credential|password|jwt|private|key/i;
 
+// Credit Card regex (13-19 digits with optional spaces or dashes)
+const CARD_PATTERN = /\b(?:\d{4}[ -]?){3}\d{4}\b|\b\d{13,19}\b/g;
+
+// Bank routing & account numbers (contextual: routing/account followed by 6-17 digits)
+const BANK_PATTERN = /\b(?:routing|account|aba|acct|iban|swift)[-_:\s]+([A-Z0-9]{6,34})\b/gi;
+
+// Social Security Numbers (SSN: 9 digits with dashes)
+const SSN_PATTERN = /\b\d{3}-\d{2}-\d{4}\b/g;
+
 // ── Public Redaction Helpers ─────────────────────────────────────────────────
 
 /**
@@ -73,6 +82,24 @@ export function redactString(text: string): string {
 
   // 5. Redact sensitive key-value pairs (JSON / form data)
   out = out.replace(SENSITIVE_KV_PATTERN, '$1[REDACTED_SENSITIVE]$3');
+
+  // 6. Redact SSNs
+  out = out.replace(SSN_PATTERN, '[REDACTED_SSN]');
+
+  // 7. Redact bank routing and account combinations
+  out = out.replace(BANK_PATTERN, (match) => {
+    return match.replace(/([A-Z0-9]{6,34})$/i, '[REDACTED_SENSITIVE]');
+  });
+
+  // 8. Redact credit card numbers
+  out = out.replace(CARD_PATTERN, (match) => {
+    const digits = match.replace(/\D/g, '');
+    if (digits.length >= 13 && digits.length <= 19) {
+      const last4 = digits.slice(-4);
+      return `•••• •••• •••• ${last4}`;
+    }
+    return match;
+  });
 
   return out;
 }
@@ -182,3 +209,5 @@ export function redactObject<T>(obj: T): T {
 
   return obj;
 }
+
+export const redactSensitiveText = redactString;

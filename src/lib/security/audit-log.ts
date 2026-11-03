@@ -1,3 +1,5 @@
+import { redactObject } from './redact';
+
 export type SecurityEvent =
   | { type: 'injection_detected'; url: string; snippet: string; layer: 'dom' | 'quarantine' | 'validator' }
   | { type: 'action_blocked'; action: string; reason: string }
@@ -20,10 +22,11 @@ const MAX_ENTRIES = 200;
 const AUDIT_LOG_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 export async function appendSecurityEvent(event: SecurityEvent): Promise<void> {
+  const cleanEvent = redactObject(event);
   const entry: SecurityLogEntry = {
     id: crypto.randomUUID(),
     timestamp: Date.now(),
-    event,
+    event: cleanEvent,
   };
   const existing = await loadSecurityLog();
   const updated = [...existing, entry].slice(-MAX_ENTRIES);

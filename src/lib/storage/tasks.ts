@@ -1,4 +1,5 @@
 import { isTabIncognito } from '../security/incognito';
+import { classifyFieldString } from '../security/sensitive-fields';
 
 export type TaskStatus = 'queued' | 'running' | 'paused' | 'done' | 'error' | 'hitl_waiting' | 'plan_preview';
 
@@ -95,7 +96,32 @@ export async function saveMacro(macro: Macro): Promise<void> {
   if (await isTabIncognito()) {
     throw new Error('Saving macros is strictly disabled in Incognito mode.');
   }
-  await chrome.storage.local.set({ [`macro:${macro.macroId}`]: macro });
+  const sanitizedSequence = macro.actionSequence.map((act) => {
+    if (act.tool === 'type_text' && act.args) {
+      const textVal = typeof act.args.text === 'string' ? act.args.text : (typeof act.args.value === 'string' ? act.args.value : '');
+      const fieldDesc = `${act.targetLabel || ''} ${act.args.selector || ''} ${act.args.target || ''}`;
+      const classification = classifyFieldString(fieldDesc, textVal);
+      if (classification.isSensitive) {
+        const newArgs = { ...act.args };
+        if ('text' in newArgs) {
+          newArgs.text = `{{SENSITIVE:${classification.fieldClass || 'field'}}}`;
+        }
+        if ('value' in newArgs) {
+          newArgs.value = `{{SENSITIVE:${classification.fieldClass || 'field'}}}`;
+        }
+        return {
+          ...act,
+          args: newArgs,
+        };
+      }
+    }
+    return act;
+  });
+  const cleanMacro: Macro = {
+    ...macro,
+    actionSequence: sanitizedSequence,
+  };
+  await chrome.storage.local.set({ [`macro:${cleanMacro.macroId}`]: cleanMacro });
   // Prune excess macros if over limit
   const macros = await listMacros();
   if (macros.length > MAX_MACROS) {
