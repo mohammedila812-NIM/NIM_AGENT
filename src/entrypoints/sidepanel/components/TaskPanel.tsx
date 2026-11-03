@@ -67,13 +67,20 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({ onRunMacro }) => {
     });
 
     try {
-      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-      const targetTabId = tabs[0]?.id;
+      const tabs = await chrome.tabs.query({ currentWindow: true });
+      const targetTab = tabs.find(t => t.active && t.url && (t.url.startsWith('http://') || t.url.startsWith('https://')))
+        ?? tabs.find(t => t.url && (t.url.startsWith('http://') || t.url.startsWith('https://')))
+        ?? tabs.find(t => t.url && !t.url.startsWith('chrome-extension://') && !t.url.startsWith('chrome://') && t.url !== 'about:blank')
+        ?? tabs[0];
+      const targetTabId = targetTab?.id;
       if (!targetTabId) {
         throw new Error('No active browser tab found to replay macro.');
       }
 
       const result = await executeMacro(macro, targetTabId, {
+        onPromptSensitiveInput: async (fieldClass, targetLabel) => {
+          return window.prompt(`This macro step requires sensitive input: ${fieldClass}${targetLabel ? ` (${targetLabel})` : ''}. Enter value:`);
+        },
         onStepStart: (step, total, action) => {
           setReplayStatus({
             macroId: macro.macroId,

@@ -76,15 +76,28 @@ export class ReActLoopController {
     if (this.resolvedTabId) {
       try {
         const tab = await chrome.tabs.get(this.resolvedTabId);
-        if (tab?.id) return tab.id;
+        if (tab?.id && !tab.url?.startsWith('chrome-extension://')) return tab.id;
       } catch {
         // Tab closed, re-query below
       }
     }
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.id) throw new Error('No active tab found.');
-    this.resolvedTabId = tab.id;
-    return this.resolvedTabId;
+    if (tab?.id && tab.url && (tab.url.startsWith('http://') || tab.url.startsWith('https://'))) {
+      this.resolvedTabId = tab.id;
+      return this.resolvedTabId;
+    }
+    const allTabs = await chrome.tabs.query({ currentWindow: true });
+    const webTab = allTabs.find((t) => t.id && t.url && (t.url.startsWith('http://') || t.url.startsWith('https://')))
+      ?? allTabs.find((t) => t.id && t.url && !t.url.startsWith('chrome-extension://') && !t.url.startsWith('chrome://') && t.url !== 'about:blank');
+    if (webTab?.id) {
+      this.resolvedTabId = webTab.id;
+      return this.resolvedTabId;
+    }
+    if (tab?.id) {
+      this.resolvedTabId = tab.id;
+      return tab.id;
+    }
+    throw new Error('No active tab found.');
   }
 
   public async autoSnapshotAfterAction(tabId: number): Promise<string> {
@@ -616,11 +629,13 @@ export class ReActLoopController {
           (validTool as { url?: string }).url ??
           '';
 
+        let sensitiveWriteApproved = false;
         // SG-02: Mandatory HITL with provenance for sensitive field entries
         if (validTool.tool === 'type_text') {
           const valueToType = (validTool as any).value ?? (validTool as any).text ?? '';
           const classification = classifyFieldString(targetStr, valueToType);
           if (classification.isSensitive) {
+            const currentTabId = await this.resolveTabId().catch(() => undefined);
             const sensitiveRes = await validateSensitiveWrite(
               {
                 actionType: 'type_text',
@@ -629,7 +644,7 @@ export class ReActLoopController {
                 domain: this.scopeDomains[0] || '',
                 userPrompts: this.getUserPrompts(),
                 skipHitl: false,
-                tabId: this.resolvedTabId,
+                tabId: currentTabId,
               },
               this.callbacks.onHITLRequired
                 ? async (details) => {
@@ -649,6 +664,7 @@ export class ReActLoopController {
               this.callbacks.onStatusChange?.('running');
               continue;
             }
+            sensitiveWriteApproved = true;
           }
         } else if (validTool.tool === 'fill_form') {
           const fields = ((validTool as any).fields ?? []) as Array<{ target: string; value: string }>;
@@ -656,6 +672,7 @@ export class ReActLoopController {
           for (const field of fields) {
             const classification = classifyFieldString(field.target, field.value);
             if (classification.isSensitive) {
+              const currentTabId = await this.resolveTabId().catch(() => undefined);
               const sensitiveRes = await validateSensitiveWrite(
                 {
                   actionType: 'fill_form',
@@ -664,7 +681,7 @@ export class ReActLoopController {
                   domain: this.scopeDomains[0] || '',
                   userPrompts: this.getUserPrompts(),
                   skipHitl: false,
-                  tabId: this.resolvedTabId,
+                  tabId: currentTabId,
                 },
                 this.callbacks.onHITLRequired
                   ? async (details) => {
@@ -677,6 +694,7 @@ export class ReActLoopController {
                 blockedReason = sensitiveRes.reason || 'Sensitive field entry declined or unverified.';
                 break;
               }
+              sensitiveWriteApproved = true;
             }
           }
           if (blockedReason) {
@@ -691,6 +709,7 @@ export class ReActLoopController {
           targetStr,
           this.scopeDomains,
           this.taskId,
+          { allowApprovedSensitive: sensitiveWriteApproved },
         );
 
         if (intentCheck.riskLevel === 'block') {
@@ -698,6 +717,7 @@ export class ReActLoopController {
           continue;
         }
 
+        let actionApproved = sensitiveWriteApproved;
         if (intentCheck.riskLevel === 'warn') {
           this.callbacks.onStatusChange?.('hitl_waiting', intentCheck.reason);
 
@@ -721,6 +741,7 @@ export class ReActLoopController {
             this.callbacks.onStatusChange?.('running');
             continue;
           }
+          actionApproved = true;
           this.callbacks.onStatusChange?.('running');
         }
 
@@ -766,6 +787,7 @@ export class ReActLoopController {
               this.failedDomAttempts = count;
             },
             autoSnapshotAfterAction: (id: number) => this.autoSnapshotAfterAction(id),
+            actionApproved,
           };
 
           toolResultStr = await this.toolDispatcher.execute(validTool, ctx);

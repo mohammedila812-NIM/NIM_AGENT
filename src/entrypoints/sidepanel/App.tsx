@@ -225,7 +225,7 @@ export default function App() {
     };
   }, []);
 
-  const handleStartTask = (instruction: string, visionOptIn: boolean) => {
+  const handleStartTask = async (instruction: string, visionOptIn: boolean) => {
     const id = crypto.randomUUID();
     setActiveTaskId(id);
     setCurrentInstruction(instruction);
@@ -259,6 +259,8 @@ export default function App() {
       instruction,
       visionOptIn,
       conversationHistory: history,
+      tabId: (await chrome.tabs.query({ currentWindow: true }).catch(() => []))
+        .find((t) => (t.url && (t.url.startsWith('http://') || t.url.startsWith('https://'))))?.id,
     });
   };
 

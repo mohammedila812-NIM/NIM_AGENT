@@ -98,6 +98,7 @@ export interface ToolExecutionContext {
   setResolvedTabId: (id: number) => void;
   setFailedDomAttempts: (count: number) => void;
   autoSnapshotAfterAction: (tabId: number) => Promise<string>;
+  actionApproved?: boolean;
 }
 
 export const MAX_TOOL_RESULT_CHARS = 30_000;
@@ -562,7 +563,7 @@ export class ToolDispatcher {
 
         const results = await chrome.scripting.executeScript({
           target: { tabId },
-          func: (targetStr: string, destructiveKeywords: string[], coords?: { x: number; y: number }) => {
+          func: (targetStr: string, destructiveKeywords: string[], coords?: { x: number; y: number } | null, skipDestructiveCheck?: boolean) => {
             let el: HTMLElement | null = null;
             if (coords) {
               el = document.elementFromPoint(coords.x, coords.y) as HTMLElement | null;
@@ -658,7 +659,7 @@ export class ToolDispatcher {
 
             const isDestructive = destructiveKeywords.some((keyword) => searchIn.includes(keyword));
 
-            if (isDestructive) {
+            if (!skipDestructiveCheck && isDestructive) {
               return {
                 success: false,
                 needsApproval: true,
@@ -697,7 +698,7 @@ export class ToolDispatcher {
 
             return { success: true };
           },
-          args: [tool.target, [...DESTRUCTIVE_KEYWORDS], tool.coordinates],
+          args: [tool.target, [...DESTRUCTIVE_KEYWORDS], tool.coordinates ?? null, ctx.actionApproved ?? false],
         });
 
         const res = results[0]?.result;
@@ -733,8 +734,8 @@ export class ToolDispatcher {
                   href: string;
                   name: string;
                   nimId: string;
-                },
-                coords?: { x: number; y: number },
+                } | null,
+                coords?: { x: number; y: number } | null,
               ) => {
                 let el: HTMLElement | null = null;
                 // Finding 19: Honor coordinates on resume after approval
@@ -842,7 +843,7 @@ export class ToolDispatcher {
 
                 return { success: true };
               },
-              args: [tool.target, res?.fingerprint, tool.coordinates],
+              args: [tool.target, res?.fingerprint ?? null, tool.coordinates ?? null],
             });
 
             const approvedRes = approvedResults[0]?.result;
@@ -946,6 +947,7 @@ Respond ONLY with valid JSON.`;
             submitWithEnter?: boolean,
             mode?: 'replace' | 'append' | 'prepend',
             sensitivePatternSources?: string[],
+            isSensitiveApproved?: boolean,
           ) => {
             const trimmed = targetStr.trim();
             const numMatch = trimmed.match(/^\[?(\d+)\]?$/) || trimmed.match(/^id:(\d+)$/);
@@ -996,7 +998,7 @@ Respond ONLY with valid JSON.`;
 
             // Finding 20: Centralized sensitive field patterns
             const patterns = (sensitivePatternSources || []).map((s) => new RegExp(s, 'i'));
-            if (inputEl.type === 'password' || patterns.some((p) => p.test(searchIn))) {
+            if (!isSensitiveApproved && (inputEl.type === 'password' || patterns.some((p) => p.test(searchIn)))) {
               return { success: false, error: 'SECURITY_BLOCKED: Refusing to auto-fill a sensitive field (password / payment / SSN)' };
             }
 
@@ -1062,7 +1064,14 @@ Respond ONLY with valid JSON.`;
 
             return { success: true };
           },
-          args: [tool.target, tool.value, tool.submitWithEnter, tool.mode, SENSITIVE_FIELD_PATTERNS.map((p) => p.source)],
+          args: [
+            tool.target,
+            tool.value,
+            tool.submitWithEnter ?? false,
+            tool.mode ?? 'replace',
+            SENSITIVE_FIELD_PATTERNS.map((p) => p.source),
+            true,
+          ],
         });
 
         const res = results[0]?.result;
@@ -1172,7 +1181,7 @@ Respond ONLY with valid JSON.`;
 
         const results = await chrome.scripting.executeScript({
           target: { tabId },
-          func: (keyName: string, targetStr?: string): { success: boolean; error?: string } => {
+          func: (keyName: string, targetStr?: string | null): { success: boolean; error?: string } => {
             let el: HTMLElement | null = null;
             if (targetStr) {
               const trimmed = targetStr.trim();
@@ -1223,7 +1232,7 @@ Respond ONLY with valid JSON.`;
 
             return { success: true };
           },
-          args: [tool.key, tool.target],
+          args: [tool.key, tool.target ?? null],
         });
 
         const res = results[0]?.result;

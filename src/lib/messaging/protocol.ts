@@ -94,6 +94,7 @@ const AgentStartSchema = z.object({
   modelId: z.string().optional(),
   visionOptIn: z.boolean().optional(),
   conversationHistory: z.array(ConversationTurnSchema).optional(),
+  tabId: z.number().optional(),
 });
 
 const AgentStopSchema = z.object({

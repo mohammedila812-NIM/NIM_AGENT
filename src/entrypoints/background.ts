@@ -52,7 +52,7 @@ const queuedSentinelTasks: QueuedSentinelTask[] = [];
 function isExtensionOrigin(sender: chrome.runtime.MessageSender): boolean {
   if (!sender.url) return false;
   const extUrlPrefix = chrome.runtime.getURL('');
-  return sender.id === chrome.runtime.id && !sender.tab && sender.url.startsWith(extUrlPrefix);
+  return sender.id === chrome.runtime.id && sender.url.startsWith(extUrlPrefix);
 }
 
 const connectedPorts = new Set<chrome.runtime.Port>();
@@ -189,6 +189,7 @@ export default defineBackground(() => {
         message.visionOptIn,
         undefined,
         message.conversationHistory,
+        message.tabId,
       );
       sendResponse({ status: 'started' });
       return true;
