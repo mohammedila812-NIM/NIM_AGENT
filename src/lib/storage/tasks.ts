@@ -71,7 +71,12 @@ export async function saveTask(task: StoredTask): Promise<void> {
   if (await isTabIncognito()) {
     return;
   }
-  await chrome.storage.local.set({ [`task:${task.taskId}`]: task });
+  const cleanTask: StoredTask = {
+    ...task,
+    instruction: redactSensitiveText(task.instruction),
+    result: task.result ? redactSensitiveText(task.result) : undefined,
+  };
+  await chrome.storage.local.set({ [`task:${cleanTask.taskId}`]: cleanTask });
   // Automatic background eviction to prevent unbounded storage growth
   void pruneTasks().catch(() => {});
 }
@@ -120,6 +125,8 @@ export async function saveMacro(macro: Macro): Promise<void> {
   });
   const cleanMacro: Macro = {
     ...macro,
+    name: redactSensitiveText(macro.name),
+    instruction: redactSensitiveText(macro.instruction),
     actionSequence: sanitizedSequence,
   };
   await chrome.storage.local.set({ [`macro:${cleanMacro.macroId}`]: cleanMacro });

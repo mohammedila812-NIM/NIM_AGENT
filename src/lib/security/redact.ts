@@ -54,8 +54,100 @@ const CARD_PATTERN = /\b(?:\d{4}[ -]?){3}\d{4}\b|\b\d{13,19}\b/g;
 // Bank routing & account numbers (contextual: routing/account followed by 6-17 digits)
 const BANK_PATTERN = /\b(?:routing|account|aba|acct|iban|swift)[-_:\s]+([A-Z0-9]{6,34})\b/gi;
 
-// Social Security Numbers (SSN: 9 digits with dashes)
+// Standalone IBAN pattern (2 country letters, 2 check digits, 11-30 alphanumerics)
+const STANDALONE_IBAN_PATTERN = /\b[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}\b/g;
+
+// Crypto Wallets
+const EVM_WALLET_PATTERN = /\b0x[a-fA-F0-9]{40}\b/g;
+const BTC_WALLET_PATTERN = /\b(?:[13][a-km-zA-HJ-NP-Z1-9]{25,34}|bc1[a-zA-HJ-NP-Z0-9]{25,39})\b/g;
+// Solana base58: 32-44 base58 chars with at least one digit and one letter
+const SOLANA_WALLET_PATTERN = /\b(?=[1-9A-HJ-NP-Za-km-z]{32,44}\b)(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[1-9A-HJ-NP-Za-km-z]{32,44}\b/g;
+
+// Government IDs
 const SSN_PATTERN = /\b\d{3}-\d{2}-\d{4}\b/g;
+const AADHAAR_PATTERN = /(?<!\d[ -])(?<!\d)\b\d{4}[ -]\d{4}[ -]\d{4}(?![ -]?\d)\b/g;
+const PAN_PATTERN = /\b[A-Z]{5}[0-9]{4}[A-Z]\b/g;
+
+// Contextual OTP / PIN / 2FA codes
+const CONTEXTUAL_OTP_PATTERN = /\b(?:otp|2fa|code|pin|verification\s*code)(?:(?:\s+is|\s+of)?[:\s=-]+)([0-9]{4,8})\b/gi;
+
+/**
+ * Validates a numeric string against the Luhn algorithm.
+ */
+export function isLuhnValid(numStr: string): boolean {
+  const digits = numStr.replace(/\D/g, '');
+  if (digits.length < 13 || digits.length > 19) return false;
+  let sum = 0;
+  let alternate = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let d = parseInt(digits.charAt(i), 10);
+    if (alternate) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+    alternate = !alternate;
+  }
+  return sum % 10 === 0;
+}
+
+/**
+ * Checks if a user's text contains sensitive values like credit cards,
+ * crypto wallets, IBANs, government IDs, OTPs, or credentials.
+ */
+export function hasSensitiveUserValues(text: string): boolean {
+  if (!text) return false;
+
+  // 1. Credit Cards (Luhn validated)
+  const cardMatches = text.match(CARD_PATTERN);
+  if (cardMatches) {
+    for (const m of cardMatches) {
+      if (isLuhnValid(m)) return true;
+    }
+  }
+
+  // 2. Standalone IBANs
+  STANDALONE_IBAN_PATTERN.lastIndex = 0;
+  if (STANDALONE_IBAN_PATTERN.test(text)) return true;
+
+  // 3. Crypto Wallets
+  EVM_WALLET_PATTERN.lastIndex = 0;
+  if (EVM_WALLET_PATTERN.test(text)) return true;
+
+  BTC_WALLET_PATTERN.lastIndex = 0;
+  if (BTC_WALLET_PATTERN.test(text)) return true;
+
+  SOLANA_WALLET_PATTERN.lastIndex = 0;
+  if (SOLANA_WALLET_PATTERN.test(text)) return true;
+
+  // 4. Government IDs
+  SSN_PATTERN.lastIndex = 0;
+  if (SSN_PATTERN.test(text)) return true;
+
+  AADHAAR_PATTERN.lastIndex = 0;
+  if (AADHAAR_PATTERN.test(text)) return true;
+
+  PAN_PATTERN.lastIndex = 0;
+  if (PAN_PATTERN.test(text)) return true;
+
+  // 5. Contextual OTPs
+  CONTEXTUAL_OTP_PATTERN.lastIndex = 0;
+  if (CONTEXTUAL_OTP_PATTERN.test(text)) return true;
+
+  // 6. JWTs
+  JWT_PATTERN.lastIndex = 0;
+  if (JWT_PATTERN.test(text)) return true;
+
+  // 7. Sensitive KV pairs
+  SENSITIVE_KV_PATTERN.lastIndex = 0;
+  if (SENSITIVE_KV_PATTERN.test(text)) return true;
+
+  // 8. Bank routing/account
+  BANK_PATTERN.lastIndex = 0;
+  if (BANK_PATTERN.test(text)) return true;
+
+  return false;
+}
 
 // ── Public Redaction Helpers ─────────────────────────────────────────────────
 
@@ -99,6 +191,23 @@ export function redactString(text: string): string {
       return `•••• •••• •••• ${last4}`;
     }
     return match;
+  });
+
+  // 9. Redact standalone IBANs
+  out = out.replace(STANDALONE_IBAN_PATTERN, '[REDACTED_IBAN]');
+
+  // 10. Redact crypto wallet addresses
+  out = out.replace(EVM_WALLET_PATTERN, '[REDACTED_WALLET]');
+  out = out.replace(BTC_WALLET_PATTERN, '[REDACTED_WALLET]');
+  out = out.replace(SOLANA_WALLET_PATTERN, '[REDACTED_WALLET]');
+
+  // 11. Redact government IDs (PAN, Aadhaar)
+  out = out.replace(PAN_PATTERN, '[REDACTED_GOV_ID]');
+  out = out.replace(AADHAAR_PATTERN, '[REDACTED_GOV_ID]');
+
+  // 12. Redact contextual OTPs
+  out = out.replace(CONTEXTUAL_OTP_PATTERN, (match, code) => {
+    return match.replace(code, '[REDACTED_OTP]');
   });
 
   return out;

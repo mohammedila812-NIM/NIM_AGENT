@@ -24,6 +24,7 @@ const inMemoryNodes = new Map<string, GraphNode>();
 const inMemoryEdges = new Map<string, GraphEdge>();
 
 import { isTabIncognito } from '../security/incognito';
+import { redactSensitiveText } from '../security/redact';
 
 export async function canPersistGraph(): Promise<boolean> {
   if (!isIndexedDBAvailable()) return false;
@@ -143,7 +144,12 @@ export async function upsertNode(
   attributes: Record<string, string> = {},
   sourceUrl?: string,
 ): Promise<GraphNode> {
-  const id = makeNodeId(label, type);
+  const cleanLabel = redactSensitiveText(label);
+  const cleanAttributes: Record<string, string> = {};
+  for (const [k, v] of Object.entries(attributes)) {
+    cleanAttributes[k] = typeof v === 'string' ? redactSensitiveText(v) : v;
+  }
+  const id = makeNodeId(cleanLabel, type);
   const now = Date.now();
 
   if (!(await canPersistGraph())) {
@@ -155,16 +161,16 @@ export async function upsertNode(
     const node: GraphNode = existing
       ? {
           ...existing,
-          attributes: { ...existing.attributes, ...attributes },
+          attributes: { ...existing.attributes, ...cleanAttributes },
           sourceUrl: sourceUrl ?? existing.sourceUrl,
           seenCount: existing.seenCount + 1,
           lastSeen: now,
         }
       : {
           id,
-          label,
+          label: cleanLabel,
           type,
-          attributes,
+          attributes: cleanAttributes,
           sourceUrl,
           seenCount: 1,
           firstSeen: now,
@@ -185,16 +191,16 @@ export async function upsertNode(
       const node: GraphNode = existing
         ? {
             ...existing,
-            attributes: { ...existing.attributes, ...attributes },
+            attributes: { ...existing.attributes, ...cleanAttributes },
             sourceUrl: sourceUrl ?? existing.sourceUrl,
             seenCount: existing.seenCount + 1,
             lastSeen: now,
           }
         : {
             id,
-            label,
+            label: cleanLabel,
             type,
-            attributes,
+            attributes: cleanAttributes,
             sourceUrl,
             seenCount: 1,
             firstSeen: now,

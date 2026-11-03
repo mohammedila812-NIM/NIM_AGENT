@@ -13,6 +13,7 @@ import { inferVisionSupport, formatEstimatedCost } from '../../../lib/llm/model-
 import { VoiceDictation, AudioBriefing, VoiceRecorder, transcribeAudio } from '../../../lib/voice/speech';
 import { cancelSpecialist, rollbackSpecialistEdits } from '../../../lib/agent/specialist/tools';
 import { isTabIncognito } from '../../../lib/security/incognito';
+import { hasSensitiveUserValues } from '../../../lib/security/redact';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -498,6 +499,16 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [interimText, setInterimText] = useState<string>('');
   const [isIncognito, setIsIncognito] = useState(false);
   const [doubleConfirmed, setDoubleConfirmed] = useState(false);
+  const [hasSeenSensitiveNotice, setHasSeenSensitiveNotice] = useState<boolean>(true);
+  const [showSensitiveNotice, setShowSensitiveNotice] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+      chrome.storage.local.get('hasSeenSensitiveNotice').then((res) => {
+        setHasSeenSensitiveNotice(!!res.hasSeenSensitiveNotice);
+      }).catch(() => {});
+    }
+  }, []);
 
   useEffect(() => {
     setDoubleConfirmed(false);
@@ -653,6 +664,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     e.preventDefault();
     if (!input.trim() || activeTaskId) return;
     const userMsg = input.trim();
+    if (hasSensitiveUserValues(userMsg) && !hasSeenSensitiveNotice) {
+      setShowSensitiveNotice(true);
+      setHasSeenSensitiveNotice(true);
+      if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+        void chrome.storage.local.set({ hasSeenSensitiveNotice: true }).catch(() => {});
+      }
+    }
     setInput('');
     onStartTask(userMsg, modelSupportsVision ? visionOptIn : false);
   };
@@ -863,6 +881,23 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
         <div ref={messagesEndRef} />
       </div>
+
+      {showSensitiveNotice && (
+        <div className="mx-3 my-1.5 p-2 bg-amber-950/80 border border-amber-600/70 rounded-xl text-xs text-amber-200 flex items-center justify-between animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>Values you type here are sent to your LMM provider (unless you use local Ollama).</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowSensitiveNotice(false)}
+            className="text-amber-400 hover:text-amber-200 ml-2 text-xs font-semibold"
+            aria-label="Dismiss notice"
+          >
+            ❕;
+          </button>
+        </div>
+      )}
 
       {/* Input / Control Bar */}
       <form onSubmit={handleSend} className="p-3 bg-slate-800/60 border-t border-slate-700/60 flex flex-col gap-2">

@@ -11,6 +11,7 @@ import { vfs } from '../workspace/vfs';
 import { recordTaskCompletion, recordTaskStart } from './session-store';
 import { wrapUntrustedContent } from './prompts';
 import { containsHighRiskInjectionPatterns } from './quarantine';
+import { redactSensitiveText } from '../security/redact';
 
 export interface HistoryTurn {
   role: 'user' | 'assistant' | 'system';
@@ -173,7 +174,7 @@ function generateSafeFallbackSummary(turns: HistoryTurn[]): string {
       const singleLine = t.content.replace(/[\r\n]+/g, ' ').trim();
       const sanitized = containsHighRiskInjectionPatterns(singleLine)
         ? '[directive omitted]'
-        : singleLine.slice(0, 150);
+        : redactSensitiveText(singleLine.slice(0, 150));
       return `${role}: ${sanitized}...`;
     })
     .join('\n');
@@ -188,7 +189,7 @@ async function generateRollingMemorySummary(
   modelId: string,
 ): Promise<string> {
   const turnsText = turns
-    .map((t) => `${t.role.toUpperCase()}: ${t.content}`)
+    .map((t) => `${t.role.toUpperCase()}: ${redactSensitiveText(t.content)}`)
     .join('\n\n');
 
   const prompt = `You are a security-isolated memory synthesis engine for an AI browser agent.
@@ -220,7 +221,7 @@ Guidelines:
     return generateSafeFallbackSummary(turns);
   }
 
-  return rawSummary;
+  return redactSensitiveText(rawSummary);
 }
 
 export { recordTaskStart, recordTaskCompletion };
