@@ -105,12 +105,14 @@ const HITLResponseSchema = z.object({
   type: z.literal('HITL_RESPONSE'),
   taskId: z.string(),
   approved: z.boolean(),
+  doubleConfirmed: z.boolean().optional(),
 });
 
 const PlanApprovalSchema = z.object({
   type: z.literal('PLAN_APPROVAL'),
   taskId: z.string(),
   approved: z.boolean(),
+  doubleConfirmed: z.boolean().optional(),
 });
 
 const HeartbeatSchema = z.object({
@@ -216,6 +218,7 @@ const SubagentHITLResponseSchema = z.object({
   type: z.literal('SUBAGENT_HITL_RESPONSE'),
   taskId: z.string(),
   approved: z.boolean(),
+  doubleConfirmed: z.boolean().optional(),
 });
 
 const BridgeConnectSchema = z.object({

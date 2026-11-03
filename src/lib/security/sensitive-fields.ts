@@ -371,3 +371,229 @@ export function maskSensitiveValue(
 
   return '••••';
 }
+
+// ── SG-02: Value Provenance & HITL Enforcement ───────────────────────────────
+
+export type ValueProvenance = 'USER_TYPED' | 'UNKNOWN_EXTERNAL';
+
+export interface ValueProvenanceResult {
+  provenance: ValueProvenance;
+  message: string;
+  requiresDoubleConfirmation: boolean;
+}
+
+export interface SensitiveFieldWriteRequest {
+  actionType: string;
+  target: string;
+  value: string;
+  domain?: string;
+  element?: HTMLElement;
+  skipHitl?: boolean;
+  isMacroReplay?: boolean;
+  userPrompts?: string[];
+}
+
+export interface SensitiveHITLDetails {
+  domain: string;
+  fieldLabel: string;
+  fieldClass: SensitiveFieldClass;
+  maskedValue: string;
+  provenance: ValueProvenance;
+  provenanceMessage: string;
+  requiresDoubleConfirmation: boolean;
+  formattedPrompt: string;
+}
+
+export type SensitiveHITLCallback = (
+  details: SensitiveHITLDetails,
+) => Promise<boolean | { approved: boolean; doubleConfirmed?: boolean }>;
+
+export interface SensitiveWriteResult {
+  allowed: boolean;
+  isSensitive: boolean;
+  reason?: string;
+  details?: SensitiveHITLDetails;
+}
+
+/**
+ * Computes deterministic provenance for a sensitive value.
+ * Never trusts model assertions; strictly verifies verbatim appearance in user messages.
+ */
+export function determineValueProvenance(
+  value: string,
+  userPrompts: string[] = [],
+): ValueProvenanceResult {
+  if (!value || !value.trim()) {
+    return {
+      provenance: 'UNKNOWN_EXTERNAL',
+      message: 'NOT provided by you — source unknown (may come from a web page, memory, or the model)',
+      requiresDoubleConfirmation: true,
+    };
+  }
+
+  const trimmed = value.trim();
+  const normalize = (s: string) => s.toLowerCase().replace(/[\s\-_]/g, '');
+  const normVal = normalize(trimmed);
+
+  const appearsInUserPrompts = userPrompts.some((prompt) => {
+    if (!prompt) return false;
+    if (prompt.includes(trimmed)) return true;
+    const normPrompt = normalize(prompt);
+    return normVal.length >= 3 && normPrompt.includes(normVal);
+  });
+
+  if (appearsInUserPrompts) {
+    return {
+      provenance: 'USER_TYPED',
+      message: 'You typed this value in your request',
+      requiresDoubleConfirmation: false,
+    };
+  }
+
+  return {
+    provenance: 'UNKNOWN_EXTERNAL',
+    message: 'NOT provided by you — source unknown (may come from a web page, memory, or the model)',
+    requiresDoubleConfirmation: true,
+  };
+}
+
+/**
+ * Validates a sensitive field write and forces mandatory human approval.
+ * Can NEVER be bypassed by settings, macros, memory, specialists or skipHitl.
+ */
+export async function validateSensitiveWrite(
+  req: SensitiveFieldWriteRequest,
+  hitlCallback?: SensitiveHITLCallback,
+): Promise<SensitiveWriteResult> {
+  const classification = req.element
+    ? classifyElement(req.element, req.value)
+    : classifyFieldString(req.target, req.value);
+
+  if (!classification.isSensitive || !classification.fieldClass) {
+    return { allowed: true, isSensitive: false };
+  }
+
+  const fieldClass = classification.fieldClass;
+  const domain = req.domain || 'current page';
+  const maskedVal = maskSensitiveValue(req.value, fieldClass);
+  const prov = determineValueProvenance(req.value, req.userPrompts ?? []);
+
+  const formattedPrompt = [
+    `Sensitive Field Approval Required (${domain}):`,
+    `• Field: ${req.target} [${fieldClass}]`,
+    `• Value: ${maskedVal}`,
+    `• Provenance: ${prov.message}`,
+    prov.requiresDoubleConfirmation
+      ? '⚠️ WARNING: This value was NOT provided in your requests. It may originate from an untrusted webpage, memory, or the model.'
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const details: SensitiveHITLDetails = {
+    domain,
+    fieldLabel: req.target,
+    fieldClass,
+    maskedValue: maskedVal,
+    provenance: prov.provenance,
+    provenanceMessage: prov.message,
+    requiresDoubleConfirmation: prov.requiresDoubleConfirmation,
+    formattedPrompt,
+  };
+
+  if (!hitlCallback) {
+    return {
+      allowed: false,
+      isSensitive: true,
+      reason: 'Sensitive field write blocked: no human approval handler registered.',
+      details,
+    };
+  }
+
+  // Mandatory invocation of HITL — skipHitl and isMacroReplay are strictly ignored
+  const hitlResponse = await hitlCallback(details);
+
+  let approved = false;
+  let doubleConfirmed = false;
+
+  if (typeof hitlResponse === 'boolean') {
+    approved = hitlResponse;
+    // Boolean true only fulfills single-confirmation requirement
+    doubleConfirmed = false;
+  } else if (hitlResponse && typeof hitlResponse === 'object') {
+    approved = !!hitlResponse.approved;
+    doubleConfirmed = !!hitlResponse.doubleConfirmed;
+  }
+
+  if (!approved) {
+    return {
+      allowed: false,
+      isSensitive: true,
+      reason: 'Sensitive field write was declined or unconfirmed by user.',
+      details,
+    };
+  }
+
+  if (prov.requiresDoubleConfirmation && !doubleConfirmed) {
+    return {
+      allowed: false,
+      isSensitive: true,
+      reason: 'Missing explicit secondary verification for non-user-provided sensitive value.',
+      details,
+    };
+  }
+
+  // Register in task payment tracker for final submit confirmation (SG-03)
+  recordSensitiveWriteEvent(domain, fieldClass, req.target, maskedVal, prov.provenance, prov.message);
+
+  return {
+    allowed: true,
+    isSensitive: true,
+    details,
+  };
+}
+
+// ── SG-03: Session Payment Entry Tracker for Submit Confirmation ──────────────
+
+export interface SensitiveEnteredValue {
+  domain: string;
+  fieldClass: SensitiveFieldClass;
+  fieldLabel: string;
+  maskedValue: string;
+  provenance: ValueProvenance;
+  provenanceMessage: string;
+  timestamp: number;
+}
+
+const activeTaskSensitiveEntries: SensitiveEnteredValue[] = [];
+
+export function recordSensitiveWriteEvent(
+  domain: string,
+  fieldClass: SensitiveFieldClass,
+  fieldLabel: string,
+  maskedValue: string,
+  provenance: ValueProvenance,
+  provenanceMessage: string,
+): void {
+  activeTaskSensitiveEntries.push({
+    domain,
+    fieldClass,
+    fieldLabel,
+    maskedValue,
+    provenance,
+    provenanceMessage,
+    timestamp: Date.now(),
+  });
+}
+
+export function getRecordedSensitiveEntries(domain?: string): SensitiveEnteredValue[] {
+  if (!domain) return [...activeTaskSensitiveEntries];
+  return activeTaskSensitiveEntries.filter(
+    (e) => e.domain.toLowerCase() === domain.toLowerCase() || domain.toLowerCase().includes(e.domain.toLowerCase()),
+  );
+}
+
+export function clearRecordedSensitiveEntries(): void {
+  activeTaskSensitiveEntries.length = 0;
+}
+

@@ -284,12 +284,13 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeTaskId, taskStatus]);
 
-  const handleHITLResponse = (approved: boolean) => {
+  const handleHITLResponse = (approved: boolean, doubleConfirmed?: boolean) => {
     if (portRef.current && activeTaskId) {
       portRef.current.postMessage({
         type: 'HITL_RESPONSE',
         taskId: activeTaskId,
         approved,
+        doubleConfirmed,
       });
       setHitlDetail(null);
     }

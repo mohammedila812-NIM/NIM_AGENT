@@ -616,11 +616,11 @@ async function handleAgentStart(
         }
       },
       onHITLRequired: async (tool, reason) => {
-        return new Promise<boolean>((resolve) => {
+        return new Promise<any>((resolve) => {
           let resolved = false;
           const cleanupFns: Array<() => void> = [];
 
-          const finish = (approved: boolean) => {
+          const finish = (approved: any) => {
             if (!resolved) {
               resolved = true;
               clearTimeout(timeoutTimer);
@@ -647,7 +647,7 @@ async function handleAgentStart(
             const msgListener = (msg: unknown) => {
               const m = msg as { type?: string; taskId?: string; approved?: boolean };
               if (m.type === 'HITL_RESPONSE' && m.taskId === taskId) {
-                finish(!!m.approved);
+                finish((m as any).approved ? { approved: true, doubleConfirmed: !!(m as any).doubleConfirmed } : false);
               }
             };
             port.onMessage.addListener(msgListener);
@@ -660,7 +660,7 @@ async function handleAgentStart(
           const runtimeListener = (message: unknown) => {
             const m = message as { type?: string; taskId?: string; approved?: boolean };
             if (m?.type === 'HITL_RESPONSE' && m?.taskId === taskId) {
-              finish(!!m.approved);
+              finish((m as any).approved ? { approved: true, doubleConfirmed: !!(m as any).doubleConfirmed } : false);
             }
           };
           chrome.runtime.onMessage.addListener(runtimeListener);

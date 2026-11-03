@@ -25,6 +25,7 @@ import { waitForDOMSettle } from '../tools/wait-utils';
 import { observePage, formatCompactAXTree } from '../primitives/observe';
 import { writeTurn, recordTaskStart, recordTaskCompletion } from '../session-store';
 import { buildMemoryEnrichedTranscript } from '../session-memory';
+import { clearRecordedSensitiveEntries, classifyFieldString, validateSensitiveWrite } from '../../security/sensitive-fields';
 import type { AgentEngineConfig, AgentRunCallbacks } from '../engine';
 import { TriadCoordinator } from './triad-coordinator';
 import { ToolDispatcher, type ToolExecutionContext } from './tool-dispatcher';
@@ -194,6 +195,19 @@ export class ReActLoopController {
     return hasScratchpadPattern;
   }
 
+  private getUserPrompts(): string[] {
+    const list: string[] = [];
+    if (this.instruction) list.push(this.instruction);
+    if (this.config.conversationHistory) {
+      for (const turn of this.config.conversationHistory) {
+        if (turn.role === 'user' && turn.content) {
+          list.push(turn.content);
+        }
+      }
+    }
+    return list;
+  }
+
   public async run(initialCheckpoint?: AgentCheckpoint): Promise<string> {
     this.isAborted = false;
     this.abortController = new AbortController();
@@ -216,6 +230,7 @@ export class ReActLoopController {
     const actionLog = initialCheckpoint ? initialCheckpoint.actionLog : [];
 
     if (!initialCheckpoint) {
+      clearRecordedSensitiveEntries();
       void recordTaskStart(this.taskId, this.instruction);
     }
 
@@ -600,6 +615,75 @@ export class ReActLoopController {
           (validTool as { target?: string; url?: string }).target ??
           (validTool as { url?: string }).url ??
           '';
+
+        // SG-02: Mandatory HITL with provenance for sensitive field entries
+        if (validTool.tool === 'type_text') {
+          const valueToType = (validTool as any).value ?? (validTool as any).text ?? '';
+          const classification = classifyFieldString(targetStr, valueToType);
+          if (classification.isSensitive) {
+            const sensitiveRes = await validateSensitiveWrite(
+              {
+                actionType: 'type_text',
+                target: targetStr,
+                value: valueToType,
+                domain: this.scopeDomains[0] || '',
+                userPrompts: this.getUserPrompts(),
+                skipHitl: false,
+              },
+              this.callbacks.onHITLRequired
+                ? async (details) => {
+                    this.callbacks.onStatusChange?.('hitl_waiting', details.formattedPrompt);
+                    return this.callbacks.onHITLRequired!(validTool, details.formattedPrompt);
+                  }
+                : undefined,
+            );
+            if (!sensitiveRes.allowed) {
+              transcript.push(
+                formatToolResult(
+                  tc.id,
+                  `SECURITY_BLOCKED: ${sensitiveRes.reason || 'Sensitive field entry declined or unverified.'}`,
+                  true,
+                ),
+              );
+              this.callbacks.onStatusChange?.('running');
+              continue;
+            }
+          }
+        } else if (validTool.tool === 'fill_form') {
+          const fields = ((validTool as any).fields ?? []) as Array<{ target: string; value: string }>;
+          let blockedReason: string | null = null;
+          for (const field of fields) {
+            const classification = classifyFieldString(field.target, field.value);
+            if (classification.isSensitive) {
+              const sensitiveRes = await validateSensitiveWrite(
+                {
+                  actionType: 'fill_form',
+                  target: field.target,
+                  value: field.value,
+                  domain: this.scopeDomains[0] || '',
+                  userPrompts: this.getUserPrompts(),
+                  skipHitl: false,
+                },
+                this.callbacks.onHITLRequired
+                  ? async (details) => {
+                      this.callbacks.onStatusChange?.('hitl_waiting', details.formattedPrompt);
+                      return this.callbacks.onHITLRequired!(validTool, details.formattedPrompt);
+                    }
+                  : undefined,
+              );
+              if (!sensitiveRes.allowed) {
+                blockedReason = sensitiveRes.reason || 'Sensitive field entry declined or unverified.';
+                break;
+              }
+            }
+          }
+          if (blockedReason) {
+            transcript.push(formatToolResult(tc.id, `SECURITY_BLOCKED: ${blockedReason}`, true));
+            this.callbacks.onStatusChange?.('running');
+            continue;
+          }
+        }
+
         const intentCheck = await validateAction(
           validTool.tool,
           targetStr,

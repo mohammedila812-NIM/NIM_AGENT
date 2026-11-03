@@ -40,7 +40,7 @@ interface ChatPanelProps {
   agentSteps: AgentStep[];
   taskStatus: string;
   hitlDetail: string | null;
-  onHITLResponse: (approved: boolean) => void;
+  onHITLResponse: (approved: boolean, doubleConfirmed?: boolean) => void;
   costState: { taskTokens: number; todayTokens: number; todayCostUsd: number };
   onOpenSettings?: () => void;
 }
@@ -497,6 +497,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [micStatus, setMicStatus] = useState<string | null>(null);
   const [interimText, setInterimText] = useState<string>('');
   const [isIncognito, setIsIncognito] = useState(false);
+  const [doubleConfirmed, setDoubleConfirmed] = useState(false);
+
+  useEffect(() => {
+    setDoubleConfirmed(false);
+  }, [hitlDetail]);
 
   useEffect(() => {
     const checkIncog = async () => {
@@ -704,7 +709,20 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <div>
               <span className="font-semibold text-amber-300">Action Confirmation Required:</span>
-              <p className="mt-0.5 text-slate-300">{hitlDetail}</p>
+              <p className="mt-1 text-slate-300 whitespace-pre-wrap font-mono text-[11px] bg-slate-950/70 p-2 rounded border border-amber-800/40">
+                {hitlDetail}
+              </p>
+              {(hitlDetail.includes('WARNING: This value was NOT provided') || hitlDetail.includes('NOT provided by you')) && (
+                <label className="flex items-center gap-2 mt-2 p-2 bg-red-950/60 border border-red-500/50 rounded text-red-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={doubleConfirmed}
+                    onChange={(e) => setDoubleConfirmed(e.target.checked)}
+                    className="rounded border-red-400 text-red-600 focus:ring-red-500 w-3.5 h-3.5"
+                  />
+                  <span className="font-semibold text-[11px]">I have verified this sensitive value and explicitly authorize entry.</span>
+                </label>
+              )}
             </div>
           </div>
           <div className="flex gap-2 justify-end mt-1">
@@ -715,7 +733,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               <X className="w-3.5 h-3.5" /> Decline
             </button>
             <button
-              onClick={() => onHITLResponse(true)}
+              disabled={(hitlDetail.includes('WARNING: This value was NOT provided') || hitlDetail.includes('NOT provided by you')) && !doubleConfirmed}
+              onClick={() => onHITLResponse(true, doubleConfirmed)}
               className="px-3 py-1 bg-amber-600 hover:bg-amber-500 text-white font-medium rounded flex items-center gap-1 transition"
             >
               <Check className="w-3.5 h-3.5" /> Approve & Execute
