@@ -21,6 +21,8 @@ export interface WatchPageChangesOptions {
   allowSending?: boolean;
   stopAfterChange?: boolean;
   timeoutSeconds?: number;
+  /** Play an audible chime + sound notification when a change is detected (default: true unless actionOnDetect is "notify"). */
+  withSound?: boolean;
 }
 
 export interface ElementSnapshot {
@@ -199,6 +201,7 @@ export async function startPageChangeDetector(
   const changeType = options.changeType || 'any';
   const condition = options.condition || 'any change';
   const autoInstruction = options.autonomousInstruction || '';
+  const withSound = options.withSound ?? (actionOnDetect !== 'notify');
 
   const results = await chrome.scripting.executeScript({
     target: { tabId },
@@ -211,6 +214,7 @@ export async function startPageChangeDetector(
       autoInstruction,
       stopAfterChange,
       timeoutSec,
+      Boolean(withSound),
     ],
   });
 
@@ -220,14 +224,15 @@ export async function startPageChangeDetector(
     return `ERROR: Failed to start Sentinel change detector. ${res.error || `Element matching "${targetDesc}" was not found on the page.`}`;
   }
 
+  const soundText = withSound ? 'with an audio chime + sound notification' : 'silently (sound muted)';
   const autoMsg = autoInstruction
-    ? `\n- **Autonomous Action Configured:** When change occurs, will autonomously execute: "${autoInstruction}".`
-    : `\n- **Notification Mode:** When change occurs, will alert with an audio chime and ask what to do next.`;
+    ? `\n- **Autonomous Action Configured:** When change occurs, will alert ${soundText} and autonomously execute: "${autoInstruction}".`
+    : `\n- **Notification Mode:** When change occurs, will alert ${soundText}${actionOnDetect === 'ask' ? ' and ask what to do next' : ''}.`;
 
   return `SENTINEL CHANGE DETECTOR ACTIVE:
 - **Watching Target:** "${targetDesc}" (Type: ${changeType})
 - **Condition:** "${condition}"
-- **Mode:** ${actionOnDetect.toUpperCase()}${autoMsg}
+- **Mode:** ${actionOnDetect.toUpperCase()} | **Sound Notification:** ${withSound ? 'Enabled' : 'Muted'}${autoMsg}
 - **Stop After Change:** ${stopAfterChange ? 'Yes (fires on first detected change)' : 'No (continuous monitoring)'}
 - **Max Duration:** ${timeoutSec} seconds
 
@@ -274,10 +279,11 @@ export function sentinelInjectedWatcher(
   instruction: string,
   shouldStopAfterChange: boolean,
   timeoutS: number,
+  soundEnabled = true,
 ) {
   const win = window as unknown as {
     __nimSentinelWatcher?: {
-      stop: () => { count: number };
+      stop: (preserveAlert?: boolean) => { count: number };
       getStatus: () => { active: boolean; count: number; target: string };
     };
   };
@@ -467,8 +473,16 @@ export function sentinelInjectedWatcher(
       const auto = (targetEl.getAttribute('autocomplete') || '').toLowerCase();
       const name = ((targetEl as HTMLInputElement).name || '').toLowerCase();
       const id = (targetEl.id || '').toLowerCase();
-      const desc = `${auto} ${name} ${id} ${(targetEl as HTMLInputElement).type || ''}`;
-      if ((targetEl as HTMLInputElement).type === 'password' || /(?:card|cc[-_\s]?num|cvv|cvc|expir|routing|bank[-_\s]?acc|iban|swift|upi|vpa|wallet|ssn|pass)/i.test(desc)) {
+      const desc = [
+        auto,
+        name,
+        id,
+        (targetEl as HTMLInputElement).type || '',
+        targetEl.getAttribute('aria-label') || '',
+        (targetEl as HTMLInputElement).placeholder || '',
+        typeof targetEl.className === 'string' ? targetEl.className : '',
+      ].join(' ');
+      if ((targetEl as HTMLInputElement).type === 'password' || /(?:card|cc[-_\s]?num|cvv|cvc|expir|routing|bank[-_\s]?acc|iban|swift|upi|vpa|wallet|ssn|pass|otp|pin|secret|token|api[-_\s]?key)/i.test(desc)) {
         val = `[REDACTED sensitive, ${val.length} chars]`;
       }
     }
@@ -786,13 +800,18 @@ export function sentinelInjectedWatcher(
     card.appendChild(cardActions);
     shadow.appendChild(card);
 
-    setTimeout(() => {
+    const cardHideTimer = setTimeout(() => {
       card.style.opacity = '0';
       card.style.transform = 'translateY(-10px)';
       card.style.transition = 'all 0.4s ease';
-      setTimeout(() => card.remove(), 400);
+      const cardRemoveTimer = setTimeout(() => card.remove(), 400);
+      pendingUiTimers.push(cardRemoveTimer);
     }, 12000);
+    pendingUiTimers.push(cardHideTimer);
   }
+
+  const pendingUiTimers: Array<ReturnType<typeof setTimeout>> = [];
+  let audioCloseTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Trigger Alert Modal on Change
   function triggerChangeAlert(summary: string) {
@@ -805,7 +824,7 @@ export function sentinelInjectedWatcher(
 
     try {
       changeCount++;
-      void playChime();
+      if (soundEnabled !== false) { void playChime(); }
 
       if (alertBadge) alertBadge.textContent = `${changeCount} alert(s)`;
       renderNotificationCard(summary);
@@ -818,6 +837,7 @@ export function sentinelInjectedWatcher(
           summary,
           actionOnDetect: detectAction,
           autonomousInstruction: instruction,
+          withSound: soundEnabled !== false,
           url: window.location.href,
           timestamp: now,
         });
@@ -826,7 +846,7 @@ export function sentinelInjectedWatcher(
       console.warn('[Sentinel] Alert trigger error:', err);
     } finally {
       if (shouldStopAfterChange) {
-        win.__nimSentinelWatcher?.stop();
+        win.__nimSentinelWatcher?.stop(true);
       } else {
         baselineEl = captureElementSnapshot();
         baselineFingerprint = captureUnreadFingerprint();
@@ -851,48 +871,50 @@ export function sentinelInjectedWatcher(
       }
     }
 
-    // A. Check Global Messaging & Unread Deltas
-    const currFingerprint = captureUnreadFingerprint();
+    // A. Check Global Messaging & Unread Deltas (only for generic/page-wide watches, not scoped selectors)
+    if (!tgt || isGeneric) {
+      const currFingerprint = captureUnreadFingerprint();
 
-    // 1. Title change (e.g. "(1) Instagram • Chats")
-    if (currFingerprint.title !== baselineFingerprint.title) {
-      const prevMatch = baselineFingerprint.title.match(/\((\d+)\)/);
-      const currMatch = currFingerprint.title.match(/\((\d+)\)/);
-      const prevCount = prevMatch ? parseInt(prevMatch[1], 10) : 0;
-      const currCount = currMatch ? parseInt(currMatch[1], 10) : 0;
+      // 1. Title change (e.g. "(1) Instagram • Chats")
+      if (currFingerprint.title !== baselineFingerprint.title) {
+        const prevMatch = baselineFingerprint.title.match(/\((\d+)\)/);
+        const currMatch = currFingerprint.title.match(/\((\d+)\)/);
+        const prevCount = prevMatch ? parseInt(prevMatch[1], 10) : 0;
+        const currCount = currMatch ? parseInt(currMatch[1], 10) : 0;
 
-      // Finding 13a: Ignore decreases in unread count from title
-      if (currCount >= prevCount) {
-        const countDesc = currMatch ? `${currMatch[1]} unread item(s)` : 'tab status changed';
-        triggerChangeAlert(`Activity alert: Tab title changed to "${currFingerprint.title}" (${countDesc})`);
+        // Finding 13a: Ignore decreases in unread count from title
+        if (currCount >= prevCount) {
+          const countDesc = currMatch ? `${currMatch[1]} unread item(s)` : 'tab status changed';
+          triggerChangeAlert(`Activity alert: Tab title changed to "${currFingerprint.title}" (${countDesc})`);
+          return;
+        }
+      }
+
+      // 2. Active unread dot appeared (Instagram blue dot, WhatsApp green dot) - only on increase
+      if (currFingerprint.activeDots > baselineFingerprint.activeDots) {
+        const diff = currFingerprint.activeDots - baselineFingerprint.activeDots;
+        triggerChangeAlert(`New unread message dot detected (+${diff})`);
         return;
       }
-    }
 
-    // 2. Active unread dot appeared (Instagram blue dot, WhatsApp green dot) - only on increase
-    if (currFingerprint.activeDots > baselineFingerprint.activeDots) {
-      const diff = currFingerprint.activeDots - baselineFingerprint.activeDots;
-      triggerChangeAlert(`New unread message dot detected (+${diff})`);
-      return;
-    }
-
-    // 3. Unread badges count INCREASED (Finding 13a: never alert on decrease)
-    if (currFingerprint.unreadCount > baselineFingerprint.unreadCount) {
-      const diff = currFingerprint.unreadCount - baselineFingerprint.unreadCount;
-      triggerChangeAlert(`New unread notification badge (+${diff})`);
-      return;
-    }
-
-    // 4. Per-thread changes (Finding 13b)
-    for (const currThread of currFingerprint.threads) {
-      if (currThread.hash === 'own' || !currThread.cleanSnippet) continue;
-      const prevThread = baselineFingerprint.threads.find(t => t.key === currThread.key);
-      if (!prevThread) {
-        triggerChangeAlert(`New incoming message detected in chat list: "${currThread.cleanSnippet.slice(0, 90)}"`);
+      // 3. Unread badges count INCREASED (Finding 13a: never alert on decrease)
+      if (currFingerprint.unreadCount > baselineFingerprint.unreadCount) {
+        const diff = currFingerprint.unreadCount - baselineFingerprint.unreadCount;
+        triggerChangeAlert(`New unread notification badge (+${diff})`);
         return;
-      } else if (prevThread.hash !== currThread.hash) {
-        triggerChangeAlert(`New message received in chat: "${currThread.cleanSnippet.slice(0, 90)}"`);
-        return;
+      }
+
+      // 4. Per-thread changes (Finding 13b)
+      for (const currThread of currFingerprint.threads) {
+        if (currThread.hash === 'own' || !currThread.cleanSnippet) continue;
+        const prevThread = baselineFingerprint.threads.find(t => t.key === currThread.key);
+        if (!prevThread) {
+          triggerChangeAlert(`New incoming message detected in chat list: "${currThread.cleanSnippet.slice(0, 90)}"`);
+          return;
+        } else if (prevThread.hash !== currThread.hash) {
+          triggerChangeAlert(`New message received in chat: "${currThread.cleanSnippet.slice(0, 90)}"`);
+          return;
+        }
       }
     }
 
@@ -1011,23 +1033,47 @@ export function sentinelInjectedWatcher(
   }, timeoutS * 1000);
 
   win.__nimSentinelWatcher = {
-    stop: () => {
+    stop: (preserveAlert?: boolean) => {
       isWatching = false;
       clearInterval(interval);
       clearTimeout(timeoutTimer);
       if (throttleTimer) clearTimeout(throttleTimer);
       observer.disconnect();
 
-      if (audioCtx && audioCtx.state !== 'closed') {
-        try {
-          audioCtx.close().catch(() => {});
-        } catch { /* ignore */ }
-        audioCtx = null;
+      if (audioCloseTimer) {
+        clearTimeout(audioCloseTimer);
+        audioCloseTimer = null;
       }
 
-      hud.style.opacity = '0';
-      hud.style.transform = 'translateY(10px) scale(0.95)';
-      setTimeout(() => host.remove(), 300);
+      if (audioCtx && audioCtx.state !== 'closed') {
+        const ctxToClose = audioCtx;
+        audioCtx = null;
+        if (preserveAlert && soundEnabled !== false) {
+          // Let the 550ms alert chime finish playing before closing AudioContext
+          audioCloseTimer = setTimeout(() => {
+            audioCloseTimer = null;
+            try { ctxToClose.close().catch(() => {}); } catch { /* ignore */ }
+          }, 700);
+        } else {
+          try { ctxToClose.close().catch(() => {}); } catch { /* ignore */ }
+        }
+      }
+
+      if (!preserveAlert) {
+        while (pendingUiTimers.length > 0) {
+          const t = pendingUiTimers.pop();
+          if (t) clearTimeout(t);
+        }
+        hud.style.opacity = '0';
+        hud.style.transform = 'translateY(10px) scale(0.95)';
+        setTimeout(() => host.remove(), 300);
+      } else {
+        // Hide only the pulsing watcher pill; keep the alert card visible until dismiss/timeout
+        hud.style.opacity = '0';
+        hud.style.transform = 'translateY(10px) scale(0.95)';
+        const removeHudTimer = setTimeout(() => hud.remove(), 300);
+        pendingUiTimers.push(removeHudTimer);
+      }
       delete win.__nimSentinelWatcher;
       return { count: changeCount };
     },

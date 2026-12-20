@@ -313,6 +313,7 @@ describe('Sentinel Change Detector Engine', () => {
         summary: expect.stringContaining('(1 unread item(s))'),
         actionOnDetect: 'auto_act',
         autonomousInstruction: 'Respond to greeting',
+        withSound: true,
         url: 'https://www.instagram.com/direct/inbox/',
         timestamp: expect.any(Number),
       });

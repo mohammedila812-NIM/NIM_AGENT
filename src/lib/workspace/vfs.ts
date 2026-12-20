@@ -50,13 +50,18 @@ const memoryFolders = new Map<string, VFSFolder>();
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 function normalizePath(rawPath: string): string {
-  let p = rawPath.trim().replace(/\\/g, '/');
-  if (!p.startsWith('/')) p = '/' + p;
-  // Remove trailing slash unless it's root
-  if (p.length > 1 && p.endsWith('/')) {
-    p = p.slice(0, -1);
+  const cleaned = rawPath.replace(/\0/g, '').trim().replace(/\\/g, '/');
+  const rawSegments = cleaned.split('/');
+  const resolved: string[] = [];
+  for (const seg of rawSegments) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') {
+      resolved.pop();
+      continue;
+    }
+    resolved.push(seg);
   }
-  return p;
+  return resolved.length === 0 ? '/' : `/${resolved.join('/')}`;
 }
 
 function getParentPath(path: string): string {
@@ -293,7 +298,10 @@ This is your autonomous in-browser desktop and persistent file system.
           tx.oncomplete = () => resolve();
           tx.onerror = () => reject(tx.error);
         });
-      } catch {
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'QuotaExceededError') {
+          throw new Error(`Workspace storage quota exceeded while saving ${norm}. Please delete unused files or empty /trash/.`);
+        }
         memoryFiles.set(norm, file);
       }
     } else {
@@ -471,16 +479,37 @@ This is your autonomous in-browser desktop and persistent file system.
 
   /** Import files and folders from JSON backup */
   public async importFromJson(jsonString: string): Promise<number> {
-    const data = JSON.parse(jsonString);
-    if (!data.files || !Array.isArray(data.files)) {
+    const data = JSON.parse(jsonString) as { files?: unknown };
+    if (!data || !Array.isArray(data.files)) {
       throw new Error('Invalid workspace JSON backup');
     }
+    if (data.files.length > 5000) {
+      throw new Error('Workspace backup exceeds maximum allowed file count (5,000)');
+    }
+    const allowedAuthors = new Set(['user', 'agent', 'system']);
     let count = 0;
-    for (const f of data.files) {
+    for (const raw of data.files) {
+      if (!raw || typeof raw !== 'object') {
+        throw new Error('Invalid workspace backup entry: expected object');
+      }
+      const f = raw as Record<string, unknown>;
+      if (typeof f.path !== 'string' || !f.path.trim() || typeof f.content !== 'string') {
+        throw new Error('Invalid workspace backup entry: missing string path or content');
+      }
+      if (f.content.length > 10 * 1024 * 1024) {
+        throw new Error(`Workspace backup file exceeds 10MB limit: ${f.path}`);
+      }
+      const createdBy = typeof f.createdBy === 'string' && allowedAuthors.has(f.createdBy)
+        ? (f.createdBy as 'user' | 'agent' | 'system')
+        : 'user';
+      const tags = Array.isArray(f.tags) ? f.tags.filter((t): t is string => typeof t === 'string').slice(0, 50) : [];
+      const metadata = f.metadata && typeof f.metadata === 'object' && !Array.isArray(f.metadata)
+        ? (f.metadata as Record<string, unknown>)
+        : undefined;
       await this.writeFile(f.path, f.content, {
-        createdBy: f.createdBy,
-        tags: f.tags,
-        metadata: f.metadata,
+        createdBy,
+        tags,
+        metadata,
       });
       count++;
     }

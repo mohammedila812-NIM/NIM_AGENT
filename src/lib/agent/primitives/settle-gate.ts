@@ -24,7 +24,7 @@ export async function waitForPageSettled(
       target: { tabId },
       func: (timeout: number, idleThreshold: number) => {
         return new Promise<void>((resolve) => {
-          let timer: number;
+          const timer: number = window.setTimeout(() => finish(), timeout);
           let idleTimer: number;
           let observer: MutationObserver | null = null;
 
@@ -44,9 +44,6 @@ export async function waitForPageSettled(
               resolve();
             }
           };
-
-          // Overall safety timeout
-          timer = window.setTimeout(finish, timeout);
 
           // If document loading is ongoing, listen for load
           if (document.readyState !== 'complete') {

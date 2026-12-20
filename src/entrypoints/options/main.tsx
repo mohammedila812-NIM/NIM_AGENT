@@ -77,7 +77,7 @@ function OptionsPage() {
 
   if (isGrantMic) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 p-8 flex items-center justify-center">
+      <div className="min-h-screen nim-canvas-bg text-slate-100 p-8 flex items-center justify-center">
         <MicPermissionPrompt />
       </div>
     );
@@ -86,13 +86,13 @@ function OptionsPage() {
   if (acknowledged === null) return null;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-8 flex items-center justify-center">
+    <div className="min-h-screen nim-canvas-bg text-slate-100 p-8 flex items-center justify-center">
       {!acknowledged ? (
         <FirstRunDisclosure onAcknowledge={handleAcknowledge} />
       ) : (
-        <div className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
-          <div className="border-b border-slate-800 pb-3">
-            <h1 className="text-lg font-bold text-slate-100">NIM Agent Configuration</h1>
+        <div className="w-full max-w-2xl nim-glass-elevated rounded-sheet p-6 space-y-4 nim-materialize">
+          <div className="border-b border-white/[0.08] pb-3">
+            <h1 className="text-lg font-semibold nim-title text-slate-50">NIM Agent Configuration</h1>
             <p className="text-xs text-slate-400">Configure your LLM provider, search APIs, and token limits.</p>
           </div>
           <SettingsPanel />

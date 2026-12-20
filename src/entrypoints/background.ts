@@ -7,7 +7,7 @@ import { getPreset } from '../lib/llm/providers';
 import type { ProviderConfig } from '../lib/llm/types';
 import { isChatModel, inferVisionSupport, type DiscoveredModel } from '../lib/llm/model-registry';
 import { resetTaskCounters, checkBudget } from '../lib/agent/cost-guard';
-import { saveTask } from '../lib/storage/tasks';
+import { saveTask, loadTask, type MacroAction } from '../lib/storage/tasks';
 import { recordTaskCompletion } from '../lib/agent/session-store';
 import { sliceRecentPrompts } from '../lib/agent/session-memory';
 import { wrapUntrustedContent } from '../lib/agent/prompts';
@@ -16,6 +16,7 @@ import { fxUpdatePill, fxRemovePill } from '../lib/agent/page-effects';
 import { syncWatchAlarms, loadWatch } from '../lib/storage/watch';
 import { executeWatchCheck } from '../lib/agent/watch-engine';
 import { setupContextMenus } from '../lib/agent/context-menu';
+import { setupOmnibox } from '../lib/agent/omnibox';
 import {
   getActiveWatcher,
   removeActiveWatcher,
@@ -28,6 +29,67 @@ import { specialistRegistry } from '../lib/agent/specialist/specialist-registry'
 
 let activeEngine: AgentEngine | null = null;
 let activeRunPromise: Promise<void> | null = null;
+let agentStartMutex: Promise<void> = Promise.resolve();
+let offscreenKeepaliveUsers = 0;
+
+const MACRO_REC_KEY = 'macro_recording_state';
+
+interface MacroRecordingSessionState {
+  active: boolean;
+  startDomain?: string;
+  steps: MacroAction[];
+}
+
+async function getMacroRecState(): Promise<MacroRecordingSessionState> {
+  try {
+    const r = await chrome.storage.session?.get(MACRO_REC_KEY);
+    const s = r?.[MACRO_REC_KEY] as MacroRecordingSessionState | undefined;
+    if (s && Array.isArray(s.steps)) return s;
+  } catch { /* ignore */ }
+  return { active: false, steps: [] };
+}
+
+async function setMacroRecState(state: MacroRecordingSessionState): Promise<void> {
+  try {
+    await chrome.storage.session?.set({ [MACRO_REC_KEY]: state });
+  } catch { /* ignore */ }
+}
+
+async function ensureOffscreenKeepalive(): Promise<void> {
+  offscreenKeepaliveUsers += 1;
+  try {
+    if (typeof chrome.offscreen?.createDocument !== 'function') return;
+    const hasDoc = typeof chrome.offscreen.hasDocument === 'function'
+      ? await chrome.offscreen.hasDocument()
+      : false;
+    if (!hasDoc) {
+      await chrome.offscreen.createDocument({
+        url: 'offscreen.html',
+        reasons: [chrome.offscreen.Reason.BLOBS],
+        justification: 'Keep background service worker alive strictly during an active agent task.',
+      });
+    }
+  } catch {
+    // Already exists or unsupported in test/browser context
+  }
+}
+
+async function releaseOffscreenKeepalive(): Promise<void> {
+  offscreenKeepaliveUsers = Math.max(0, offscreenKeepaliveUsers - 1);
+  if (offscreenKeepaliveUsers > 0) return;
+  try {
+    if (typeof chrome.offscreen?.closeDocument === 'function') {
+      const hasDoc = typeof chrome.offscreen.hasDocument === 'function'
+        ? await chrome.offscreen.hasDocument()
+        : true;
+      if (hasDoc) {
+        await chrome.offscreen.closeDocument();
+      }
+    }
+  } catch {
+    // Ignore if already closed
+  }
+}
 
 // Map of tabId -> timestamp of last agent action (Finding 8: Loop prevention)
 const lastAgentActionTimestamps = new Map<number, number>();
@@ -72,6 +134,7 @@ function broadcast(msg: Record<string, unknown>): void {
 export default defineBackground(() => {
   initPortManager();
   setupContextMenus();
+  setupOmnibox();
   void cdpSession.detachOrphanedSessions();
   void specialistRegistry.recoverOrphanedJobs();
 
@@ -114,16 +177,16 @@ export default defineBackground(() => {
   // Handle browser alert notification clicks (opens target URL)
   chrome.notifications?.onClicked?.addListener(async (notifId) => {
     if (notifId.startsWith('watch-alert-')) {
-      const parts = notifId.split('-');
-      const watchId = parts[2];
+      const watchId = notifId.replace(/^watch-alert-/, '');
       if (watchId) {
         const watch = await loadWatch(watchId);
-        if (watch?.url) {
+        if (watch?.url && /^https?:\/\//i.test(watch.url)) {
           chrome.tabs.create({ url: watch.url });
         }
       }
     } else if (notifId.startsWith('sentinel-alert-')) {
       const tabId = notificationTabMap.get(notifId);
+      notificationTabMap.delete(notifId);
       if (tabId && chrome.tabs?.get) {
         try {
           const tab = await chrome.tabs.get(tabId);
@@ -133,7 +196,7 @@ export default defineBackground(() => {
           await chrome.tabs.update(tabId, { active: true });
         } catch { /* tab may have closed */ }
       }
-      const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       if (activeTab?.id && chrome.sidePanel?.open) {
         chrome.sidePanel.open({ tabId: activeTab.id }).catch(() => {});
       }
@@ -164,11 +227,74 @@ export default defineBackground(() => {
     });
   }
 
+  // Re-attach macro recorder when navigating during an active session
+  if (chrome.tabs?.onUpdated) {
+    chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+      if (changeInfo.status === 'complete' && tab.active && tab.url && /^https?:\/\//i.test(tab.url) && !tab.incognito) {
+        const rec = await getMacroRecState();
+        if (rec.active) {
+          chrome.tabs.sendMessage(tabId, { type: 'START_MACRO_RECORDING' }).catch(() => {});
+        }
+      }
+    });
+  }
+
   // Main agent communication listener
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // SECURITY: Reject foreign senders
     if (sender.id !== chrome.runtime.id) {
       console.warn('[Security] Rejecting message from foreign extension:', sender.id);
+      return false;
+    }
+
+    // Offscreen keepalive ping (no-op keeps worker awake during active run)
+    if (message?.type === 'OFFSCREEN_KEEPALIVE_PING') {
+      sendResponse({ ok: true });
+      return false;
+    }
+
+    // Background-persisted Zero-Token Macro Recording state (survives sidepanel close)
+    if (message?.type === 'START_MACRO_RECORDING_BG') {
+      if (!isExtensionOrigin(sender)) {
+        sendResponse({ ok: false, error: 'Unauthorized' });
+        return true;
+      }
+      const startDomain = typeof message.startDomain === 'string' ? message.startDomain : undefined;
+      void setMacroRecState({ active: true, startDomain, steps: [] }).then(() => {
+        sendResponse({ ok: true });
+      });
+      return true;
+    }
+
+    if (message?.type === 'STOP_MACRO_RECORDING_BG') {
+      if (!isExtensionOrigin(sender)) {
+        sendResponse({ ok: false, error: 'Unauthorized' });
+        return true;
+      }
+      void getMacroRecState().then(async (state) => {
+        await setMacroRecState({ active: false, startDomain: state.startDomain, steps: [] });
+        sendResponse({ ok: true, steps: state.steps, startDomain: state.startDomain });
+      });
+      return true;
+    }
+
+    if (message?.type === 'GET_MACRO_RECORDING_STATE') {
+      if (!isExtensionOrigin(sender)) {
+        sendResponse({ ok: false, error: 'Unauthorized' });
+        return true;
+      }
+      void getMacroRecState().then((state) => {
+        sendResponse({ ok: true, ...state });
+      });
+      return true;
+    }
+
+    if (message?.type === 'RECORDED_MACRO_STEP' && message.action && !sender.tab?.incognito) {
+      void getMacroRecState().then(async (state) => {
+        if (!state.active) return;
+        const nextSteps = [...state.steps, message.action as MacroAction].slice(0, 200);
+        await setMacroRecState({ ...state, steps: nextSteps });
+      });
       return false;
     }
 
@@ -190,6 +316,8 @@ export default defineBackground(() => {
         undefined,
         message.conversationHistory,
         message.tabId,
+        false,
+        message.isVoiceInput === true,
       );
       sendResponse({ status: 'started' });
       return true;
@@ -204,6 +332,11 @@ export default defineBackground(() => {
     }
 
     if (message.type === 'AGENT_RESUME') {
+      if (!isExtensionOrigin(sender)) {
+        console.warn('[Security] Rejecting AGENT_RESUME from unauthorized origin:', sender.url || sender.tab?.id);
+        sendResponse({ status: 'rejected', error: 'Unauthorized sender origin' });
+        return true;
+      }
       void handleAgentResume(message.taskId);
       sendResponse({ status: 'resuming' });
       return true;
@@ -222,7 +355,7 @@ export default defineBackground(() => {
         void specialistRegistry.cancelAllRunningJobs();
       }
       broadcast({ type: 'TASK_STATUS', taskId: message.taskId || '', status: 'paused' });
-      chrome.tabs.query({ active: true, currentWindow: true }).then(([activeTab]) => {
+      chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([activeTab]) => {
         if (activeTab?.id) {
           chrome.tabs.sendMessage(activeTab.id, { type: 'SET_AGENT_ACTIVE_STATE', active: false }).catch(() => {});
           void fxRemovePill(activeTab.id);
@@ -243,7 +376,9 @@ export default defineBackground(() => {
     }
 
     if (message.type === 'PAGE_CHANGE_DETECTED') {
-      const sourceTabId = sender.tab?.id ?? message.tabId;
+      // Pin sender tab for content-script messages; reject spoofed tabId/auto_act
+      const sourceTabId = sender.tab?.id ?? (isExtensionOrigin(sender) ? message.tabId : undefined);
+      const sourceIsIncognito = Boolean(sender.tab?.incognito);
 
       // Loop prevention (Finding 8): ignore changes caused by the agent's own action (within 10s)
       if (sourceTabId) {
@@ -268,7 +403,7 @@ export default defineBackground(() => {
       const inCooldown = now - rateState.lastTriggerTimestamp < 30_000;
       const hourlyExceeded = rateState.triggerTimestampsHour.length >= 10;
 
-      if (message.actionOnDetect === 'auto_act' && message.autonomousInstruction) {
+      if (message.actionOnDetect === 'auto_act' && sourceTabId) {
         if (inCooldown || hourlyExceeded) {
           console.warn(`[Sentinel] Rate limit reached on "${message.target}" (cooldown=${inCooldown}, hourly=${hourlyExceeded}). Autonomous trigger suppressed.`);
           broadcast({
@@ -278,35 +413,41 @@ export default defineBackground(() => {
             detail: `Sentinel autonomous action rate-limited on "${message.target}". Next check allowed after cooldown.`,
           });
         } else {
-          rateState.lastTriggerTimestamp = now;
-          rateState.triggerTimestampsHour.push(now);
+          // Verify autonomous instruction strictly against trusted watcher registry (never trust page message!)
+          void (async () => {
+            const registeredWatcher = await getActiveWatcher(sourceTabId);
+            const trustedInstruction = registeredWatcher?.options?.autonomousInstruction;
+            if (!registeredWatcher || registeredWatcher.options?.actionOnDetect !== 'auto_act' || !trustedInstruction) {
+              console.warn(`[Sentinel] Ignoring unverified auto_act PAGE_CHANGE_DETECTED on tab ${sourceTabId}.`);
+              return;
+            }
 
-          const taskId = `sentinel-auto-${now}`;
-          let autoInstruction = message.autonomousInstruction;
-          if (message.summary) {
-            const demarcated = wrapUntrustedContent(message.summary, 'sentinel:change_summary');
-            autoInstruction = `${message.autonomousInstruction}\n\nContext regarding detected page change:\n${demarcated}`;
-          }
+            rateState.lastTriggerTimestamp = now;
+            rateState.triggerTimestampsHour.push(now);
 
-          // Do not abort running task for sentinel trigger (Finding 6)
-          if (activeEngine) {
-            console.log(`[Sentinel] Existing task running; queueing autonomous trigger for tab ${sourceTabId}.`);
-            queuedSentinelTasks.push({
-              taskId,
-              instruction: autoInstruction,
-              pinnedTabId: sourceTabId,
-              summary: message.summary,
-              timestamp: now,
-            });
-            broadcast({
-              type: 'TASK_STATUS',
-              taskId,
-              status: 'hitl_waiting',
-              detail: `Change detected on "${message.target}". Autonomous task queued behind running task.`,
-            });
-          } else {
-            // Check daily budget for autonomous runs (Finding 6)
-            void (async () => {
+            const taskId = `sentinel-auto-${now}`;
+            let autoInstruction = trustedInstruction;
+            if (message.summary) {
+              const demarcated = wrapUntrustedContent(message.summary, 'sentinel:change_summary');
+              autoInstruction = `${trustedInstruction}\n\nContext regarding detected page change:\n${demarcated}`;
+            }
+
+            if (activeEngine) {
+              console.log(`[Sentinel] Existing task running; queueing autonomous trigger for tab ${sourceTabId}.`);
+              queuedSentinelTasks.push({
+                taskId,
+                instruction: autoInstruction,
+                pinnedTabId: sourceTabId,
+                summary: message.summary,
+                timestamp: now,
+              });
+              broadcast({
+                type: 'TASK_STATUS',
+                taskId,
+                status: 'hitl_waiting',
+                detail: `Change detected on "${message.target}". Autonomous task queued behind running task.`,
+              });
+            } else {
               const settings = (await chrome.storage.local.get(['costLimits'])) as {
                 costLimits?: import('../lib/agent/cost-guard').CostLimits;
               };
@@ -321,10 +462,9 @@ export default defineBackground(() => {
                 });
                 return;
               }
-              // Pin the watched tab! (Finding 5)
               void handleAgentStart(taskId, autoInstruction, undefined, false, undefined, undefined, sourceTabId, true);
-            })();
-          }
+            }
+          })();
         }
       }
 
@@ -334,7 +474,7 @@ export default defineBackground(() => {
         : 'Activity detected';
 
       const notifId = `sentinel-alert-${sourceTabId ?? 0}-${Date.now()}`;
-      if (sourceTabId) {
+      if (sourceTabId && !sourceIsIncognito) {
         notificationTabMap.set(notifId, sourceTabId);
         void saveUnseenAlert({
           alertId: notifId,
@@ -356,6 +496,7 @@ export default defineBackground(() => {
             message: safeSummary,
             priority: 2,
             requireInteraction: true,
+            silent: message.withSound === false,
           });
         } catch { /* notifications permission or platform limitation */ }
       }
@@ -414,6 +555,47 @@ async function handleAgentStart(
   conversationHistory?: import('../lib/messaging/protocol').ConversationTurn[],
   pinnedTabId?: number,
   isAutonomous = false,
+  isVoiceInput = false,
+): Promise<void> {
+  // Serialize concurrent handleAgentStart calls so two tasks can never interleave
+  let releaseMutex!: () => void;
+  const prevMutex = agentStartMutex;
+  agentStartMutex = new Promise<void>((resolve) => {
+    releaseMutex = resolve;
+  });
+
+  if (activeEngine) {
+    activeEngine.abort();
+  }
+  await prevMutex;
+
+  try {
+    await runAgentStartUnlocked(
+      taskId,
+      instruction,
+      modelId,
+      visionOptIn,
+      initialCheckpoint,
+      conversationHistory,
+      pinnedTabId,
+      isAutonomous,
+      isVoiceInput,
+    );
+  } finally {
+    releaseMutex();
+  }
+}
+
+async function runAgentStartUnlocked(
+  taskId: string,
+  instruction: string,
+  modelId?: string,
+  visionOptIn = false,
+  initialCheckpoint?: AgentCheckpoint,
+  conversationHistory?: import('../lib/messaging/protocol').ConversationTurn[],
+  pinnedTabId?: number,
+  isAutonomous = false,
+  isVoiceInput = false,
 ): Promise<void> {
   // Gracefully abort prior activeEngine and await its completion before starting the new one (Finding 9)
   if (activeEngine) {
@@ -458,7 +640,7 @@ async function handleAgentStart(
   const providerId = settings.activeProviderId || 'nim-cloud';
   const keys = await loadProviderKeys(providerId);
 
-  if (!keys?.llmApiKey) {
+  if (!keys?.llmApiKey && providerId !== 'ollama') {
     const errorMsg = 'No API Key found in session. Please go to Settings (gear icon) and enter your API key.';
     await saveTask({
       taskId,
@@ -478,11 +660,12 @@ async function handleAgentStart(
   }
 
   const preset = getPreset(providerId);
+  const rawBaseUrl = (providerId === 'custom' && settings.customBaseUrl) ? settings.customBaseUrl : (preset?.baseUrl || 'https://integrate.api.nvidia.com/v1');
   const providerConfig: ProviderConfig = {
     id: providerId,
     label: preset?.label ?? 'Provider',
-    baseUrl: (providerId === 'custom' && settings.customBaseUrl) ? settings.customBaseUrl : (preset?.baseUrl || 'https://integrate.api.nvidia.com/v1'),
-    apiKey: keys.llmApiKey,
+    baseUrl: rawBaseUrl.replace(/\/+$/, ''),
+    apiKey: keys?.llmApiKey ?? '',
   };
 
   let chosenModelId = modelId || settings.selectedModelId;
@@ -499,7 +682,7 @@ async function handleAgentStart(
     'custom':     'gpt-4o-mini',
   };
 
-  if (!chosenModelId || !isChatModel(chosenModelId) || chosenModelId === 'meta/llama-3.3-70b-instruct') {
+  if (!chosenModelId || !isChatModel(chosenModelId)) {
     chosenModelId = PROVIDER_DEFAULT_MODELS[providerId] ?? 'meta/llama-3.2-11b-vision-instruct';
   }
 
@@ -520,11 +703,12 @@ async function handleAgentStart(
 
   const workerConfig = await loadWorkerConfig();
   const workerPreset = workerConfig?.providerId ? getPreset(workerConfig.providerId) : undefined;
-  const workerProviderConfig: ProviderConfig | undefined = workerConfig?.apiKey ? {
+  const workerRawBase = (workerConfig?.providerId === 'custom' && workerConfig?.baseUrl) ? workerConfig.baseUrl : (workerPreset?.baseUrl || 'https://integrate.api.nvidia.com/v1');
+  const workerProviderConfig: ProviderConfig | undefined = (workerConfig?.apiKey || workerConfig?.providerId === 'ollama') ? {
     id: workerConfig.providerId || 'nim-cloud',
     label: workerPreset?.label ?? 'Worker',
-    baseUrl: (workerConfig.providerId === 'custom' && workerConfig.baseUrl) ? workerConfig.baseUrl : (workerPreset?.baseUrl || 'https://integrate.api.nvidia.com/v1'),
-    apiKey: workerConfig.apiKey,
+    baseUrl: workerRawBase.replace(/\/+$/, ''),
+    apiKey: workerConfig.apiKey || '',
   } : undefined;
 
   const workerModel: DiscoveredModel | undefined = workerConfig?.modelId ? {
@@ -546,7 +730,7 @@ async function handleAgentStart(
       providerConfig,
       workerProviderConfig,
       workerModel,
-      searchConfig: keys.searchApiKey
+      searchConfig: keys?.searchApiKey
         ? {
             provider: keys.searchProvider || settings.searchProvider || 'brave',
             apiKey: keys.searchApiKey,
@@ -554,6 +738,7 @@ async function handleAgentStart(
         : undefined,
       model,
       visionOptIn: effectiveVisionOptIn,
+      isVoiceInput,
       costLimits: settings.costLimits,
       conversationHistory: conversationHistory ? sliceRecentPrompts(conversationHistory, 2) : undefined,
       triadMode: true,
@@ -657,8 +842,9 @@ async function handleAgentStart(
             });
           }
 
-          // Fallback listener on runtime messages
-          const runtimeListener = (message: unknown) => {
+          // Fallback listener on runtime messages (strictly validate extension origin!)
+          const runtimeListener = (message: unknown, sender: chrome.runtime.MessageSender) => {
+            if (sender.id !== chrome.runtime.id || !isExtensionOrigin(sender)) return;
             const m = message as { type?: string; taskId?: string; approved?: boolean };
             if (m?.type === 'HITL_RESPONSE' && m?.taskId === taskId) {
               finish((m as any).approved ? { approved: true, doubleConfirmed: !!(m as any).doubleConfirmed } : false);
@@ -676,6 +862,7 @@ async function handleAgentStart(
   activeEngine = engine;
 
   const currentRun = (async () => {
+    await ensureOffscreenKeepalive();
     try {
       const finalResult = await engine.run(initialCheckpoint);
       // Finding 9: Do not save done or broadcast STREAM_DONE for an aborted task
@@ -729,6 +916,7 @@ async function handleAgentStart(
         detail: msg,
       });
     } finally {
+      await releaseOffscreenKeepalive();
       // Finding 9: Fix race condition
       if (activeEngine === engine) {
         activeEngine = null;
@@ -764,5 +952,13 @@ async function recoverInterruptedTasks(): Promise<void> {
   for (const cp of interrupted) {
     console.log('[Background] Found interrupted task checkpoint:', cp.taskId, 'at step', cp.currentStepIndex);
     await saveCheckpoint({ ...cp, status: 'paused' });
+    const existingTask = await loadTask(cp.taskId);
+    if (existingTask) {
+      await saveTask({
+        ...existingTask,
+        status: 'paused',
+        updatedAt: Date.now(),
+      });
+    }
   }
 }

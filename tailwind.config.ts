@@ -6,6 +6,10 @@ export default {
   darkMode: 'class',
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Text"', '"Segoe UI"', 'Roboto', 'system-ui', 'sans-serif'],
+        mono: ['"SF Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
+      },
       colors: {
         brand: {
           50: '#f0fdf4',
@@ -20,6 +24,15 @@ export default {
           900: '#14532d',
           950: '#052e16',
         },
+        canvas: '#060911',
+      },
+      borderRadius: {
+        glass: '16px',
+        sheet: '20px',
+      },
+      boxShadow: {
+        glass: '0 8px 28px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.09)',
+        dock: '0 14px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14)',
       },
       keyframes: {
         'slide-in-from-bottom-1': {
@@ -30,12 +43,15 @@ export default {
           from: { transform: 'translateY(8px)', opacity: '0' },
           to: { transform: 'translateY(0)', opacity: '1' },
         },
+        'glass-materialize': {
+          from: { transform: 'translateY(6px) scale(0.975)', opacity: '0' },
+          to: { transform: 'translateY(0) scale(1)', opacity: '1' },
+        },
       },
       animation: {
-        'in': 'fade-in 0.2s ease-out',
+        in: 'glass-materialize 240ms cubic-bezier(0.22, 1, 0.36, 1) both',
       },
     },
   },
   plugins: [animate],
 } satisfies Config;
-

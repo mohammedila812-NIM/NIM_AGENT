@@ -1,6 +1,6 @@
 import { isTabIncognito } from '../security/incognito';
 import { classifyFieldString } from '../security/sensitive-fields';
-import { redactSensitiveText } from '../security/redact';
+import { redactSensitiveText, redactUrl } from '../security/redact';
 
 export type TaskStatus = 'queued' | 'running' | 'paused' | 'done' | 'error' | 'hitl_waiting' | 'plan_preview';
 
@@ -103,25 +103,33 @@ export async function saveMacro(macro: Macro): Promise<void> {
     throw new Error('Saving macros is strictly disabled in Incognito mode.');
   }
   const sanitizedSequence = macro.actionSequence.map((act) => {
-    if (act.tool === 'type_text' && act.args) {
-      const textVal = typeof act.args.text === 'string' ? act.args.text : (typeof act.args.value === 'string' ? act.args.value : '');
-      const fieldDesc = `${act.targetLabel || ''} ${act.args.selector || ''} ${act.args.target || ''}`;
+    if (!act.args) return act;
+    const newArgs = { ...act.args };
+    if (typeof newArgs.url === 'string' && newArgs.url) {
+      newArgs.url = redactUrl(newArgs.url);
+    }
+
+    if ((act.tool === 'type_text' || act.tool === 'act_on_element' || act.tool === 'trusted_type')) {
+      const textVal = typeof newArgs.text === 'string' ? newArgs.text : (typeof newArgs.value === 'string' ? newArgs.value : '');
+      const fieldDesc = `${act.targetLabel || ''} ${newArgs.selector || ''} ${newArgs.target || ''} ${newArgs.name || ''} ${newArgs.label || ''} ${newArgs.fieldName || ''} ${newArgs.placeholder || ''}`;
       const classification = classifyFieldString(fieldDesc, textVal);
       if (classification.isSensitive) {
-        const newArgs = { ...act.args };
-        if ('text' in newArgs) {
-          newArgs.text = `{{SENSITIVE:${classification.fieldClass || 'field'}}}`;
-        }
-        if ('value' in newArgs) {
-          newArgs.value = `{{SENSITIVE:${classification.fieldClass || 'field'}}}`;
-        }
-        return {
-          ...act,
-          args: newArgs,
-        };
+        if ('text' in newArgs) newArgs.text = `{{SENSITIVE:${classification.fieldClass || 'field'}}}`;
+        if ('value' in newArgs) newArgs.value = `{{SENSITIVE:${classification.fieldClass || 'field'}}}`;
       }
+    } else if (act.tool === 'fill_form' && Array.isArray(newArgs.fields)) {
+      newArgs.fields = (newArgs.fields as Array<Record<string, unknown>>).map((f) => {
+        if (typeof f.value === 'string' && f.value) {
+          const desc = `${f.label || ''} ${f.name || ''} ${f.selector || ''} ${f.target || ''} ${f.placeholder || ''}`;
+          const cls = classifyFieldString(desc, f.value);
+          if (cls.isSensitive) {
+            return { ...f, value: `{{SENSITIVE:${cls.fieldClass || 'field'}}}` };
+          }
+        }
+        return f;
+      });
     }
-    return act;
+    return { ...act, args: newArgs };
   });
   const cleanMacro: Macro = {
     ...macro,

@@ -323,7 +323,9 @@ export async function executeMacro(
       }
     }
 
-    if (allowed && stepTargetDomain && !allowed.includes(stepTargetDomain)) {
+    const normalizeHost = (d: string) => d.trim().toLowerCase().replace(/^www\./, '');
+    const normalizedAllowed = allowed ? allowed.map(normalizeHost) : null;
+    if (allowed && normalizedAllowed && stepTargetDomain && !normalizedAllowed.includes(normalizeHost(stepTargetDomain))) {
       if (!callbacks?.onRequireHitl) {
         const errorMsg = `Action blocked: Navigation to "${stepTargetDomain}" is outside allowedDomains [${allowed.join(', ')}] and requires HITL confirmation.`;
         const stepRes: MacroStepResult = {

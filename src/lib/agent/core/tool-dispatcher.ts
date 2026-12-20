@@ -152,6 +152,7 @@ export class ToolDispatcher {
     let result = await this.dispatchInternal(tool, ctx);
 
     // Fail-safe quarantine chokepoint: enforce XML enclosure for all untrusted external tools
+    // Never skip wrapping for web_search based on literal substring (spoofable by search snippet!)
     if (
       UNTRUSTED_OUTPUT_TOOLS.has(tool.tool) &&
       typeof result === 'string' &&
@@ -159,7 +160,7 @@ export class ToolDispatcher {
       !result.startsWith('TOOL_ERROR') &&
       !result.startsWith('BLOCKED_') &&
       !result.startsWith('ERROR:') &&
-      !result.includes('<untrusted_external_content')
+      (tool.tool === 'web_search' || !result.includes('<untrusted_external_content'))
     ) {
       result = wrapUntrustedContent(result, `tool:${tool.tool}`);
     }
@@ -251,7 +252,7 @@ export class ToolDispatcher {
         const currentTabId = await ctx.resolveTabId();
         await fxNavigate(currentTabId);
 
-        const tabId = await navigateTo(tool.url, tool.newTab);
+        const tabId = await navigateTo(tool.url, tool.newTab, ctx.config.pinnedTabId);
         ctx.setResolvedTabId(tabId);
         // Finding 23: Keep 'visited' separate from 'allowed'; do NOT mutate ctx.scopeDomains!
 
@@ -829,10 +830,11 @@ export class ToolDispatcher {
                 el.focus();
 
                 if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
-                  if (el.type === 'checkbox') el.checked = !el.checked;
-                  else el.checked = true;
+                  // Let el.click() perform the native toggle exactly once (avoid double-toggle)
+                  el.click();
                   el.dispatchEvent(new Event('input', { bubbles: true }));
                   el.dispatchEvent(new Event('change', { bubbles: true }));
+                  return { success: true };
                 }
 
                 el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
@@ -923,12 +925,13 @@ Respond ONLY with valid JSON.`;
 
       case 'type_text': {
         if (ctx.config.isAutonomous && !ctx.config.allowSending) {
+          if (!ctx.callbacks.onHITLRequired) {
+            return 'SECURITY_BLOCKED: Autonomous outbound text entry denied (no HITL callback available).';
+          }
           const reason = `Autonomous task is attempting outbound text entry: "${tool.value.slice(0, 50)}"`;
-          if (ctx.callbacks.onHITLRequired) {
-            const approved = await ctx.callbacks.onHITLRequired(tool, reason);
-            if (!approved) {
-              return 'SECURITY_BLOCKED: Outbound text entry was declined by user during autonomous task.';
-            }
+          const approved = await ctx.callbacks.onHITLRequired(tool, reason);
+          if (!approved) {
+            return 'SECURITY_BLOCKED: Outbound text entry was declined by user during autonomous task.';
           }
         }
         const tabId = await ctx.resolveTabId();
@@ -1070,7 +1073,7 @@ Respond ONLY with valid JSON.`;
             tool.submitWithEnter ?? false,
             tool.mode ?? 'replace',
             SENSITIVE_FIELD_PATTERNS.map((p) => p.source),
-            true,
+            Boolean(ctx.actionApproved),
           ],
         });
 
@@ -1169,12 +1172,13 @@ Respond ONLY with valid JSON.`;
 
       case 'press_key': {
         if (ctx.config.isAutonomous && !ctx.config.allowSending && (tool.key.toLowerCase() === 'enter' || tool.key.toLowerCase() === 'return')) {
+          if (!ctx.callbacks.onHITLRequired) {
+            return 'SECURITY_BLOCKED: Autonomous outbound submission keypress denied (no HITL callback available).';
+          }
           const reason = `Autonomous task is attempting outbound submission via "${tool.key}" keypress.`;
-          if (ctx.callbacks.onHITLRequired) {
-            const approved = await ctx.callbacks.onHITLRequired(tool, reason);
-            if (!approved) {
-              return 'SECURITY_BLOCKED: Outbound submission keypress was declined by user during autonomous task.';
-            }
+          const approved = await ctx.callbacks.onHITLRequired(tool, reason);
+          if (!approved) {
+            return 'SECURITY_BLOCKED: Outbound submission keypress was declined by user during autonomous task.';
           }
         }
         const tabId = await ctx.resolveTabId();
@@ -1256,7 +1260,7 @@ Respond ONLY with valid JSON.`;
 
         await chrome.scripting.executeScript({
           target: { tabId },
-          func: (dir: string, px?: number) => {
+          func: (dir: string, px: number | null) => {
             const amount = px ?? window.innerHeight * 0.8;
             const delta = dir === 'down' ? amount : -amount;
 
@@ -1293,7 +1297,7 @@ Respond ONLY with valid JSON.`;
               targetContainer.scrollBy({ top: delta, behavior: 'smooth' });
             }
           },
-          args: [tool.direction, tool.pixels],
+          args: [tool.direction, tool.pixels ?? null],
         });
 
         await new Promise((r) => setTimeout(r, 400));
@@ -1464,6 +1468,18 @@ Respond ONLY with valid JSON.`;
       }
 
       case 'fill_form': {
+        if (ctx.config.isAutonomous && !ctx.config.allowSending) {
+          if (!ctx.callbacks.onHITLRequired) {
+            return 'SECURITY_BLOCKED: Autonomous form fill denied (no HITL callback available).';
+          }
+          const approved = await ctx.callbacks.onHITLRequired(
+            tool,
+            `Autonomous task is attempting to fill ${tool.fields.length} form field(s)${tool.submitAfter ? ' and submit' : ''}.`,
+          );
+          if (!approved) {
+            return 'SECURITY_BLOCKED: Form fill was declined by user during autonomous task.';
+          }
+        }
         const tabId = await ctx.resolveTabId();
         await fxScan(tabId);
         const fillResult = await executeBatchFormFill(
@@ -1510,6 +1526,7 @@ Respond ONLY with valid JSON.`;
           conditionPrompt: tool.conditionPrompt,
           intervalSeconds: tool.intervalSeconds,
           intervalMinutes: tool.intervalMinutes,
+          withSound: tool.withSound,
         });
       }
 
@@ -1555,8 +1572,24 @@ Respond ONLY with valid JSON.`;
       }
 
       case 'act_on_element': {
+        if (ctx.config.isAutonomous && !ctx.config.allowSending && (tool.action === 'type' || tool.action === 'click')) {
+          if (!ctx.callbacks.onHITLRequired) {
+            return 'SECURITY_BLOCKED: Autonomous element action denied (no HITL callback available).';
+          }
+          const approved = await ctx.callbacks.onHITLRequired(
+            tool,
+            `Autonomous task is attempting "${tool.action}" on "${tool.target}".`,
+          );
+          if (!approved) {
+            return 'SECURITY_BLOCKED: Autonomous element action was declined by user.';
+          }
+        }
         const tabId = await ctx.resolveTabId();
-        await fxGhostCursor(tabId, tool.target, `${tool.action} "${tool.target}"`);
+        const actSensitive = tool.action === 'type' ? classifyFieldString(tool.target, tool.value || '') : null;
+        const ghostMsg = actSensitive?.isSensitive
+          ? `${tool.action} "${tool.target}" (${maskSensitiveValue(tool.value || '', actSensitive.fieldClass)})`
+          : `${tool.action} "${tool.target}"`;
+        await fxGhostCursor(tabId, tool.target, ghostMsg);
         const res = await actOnElement(tabId, {
           action: tool.action,
           target: tool.target,
@@ -1566,11 +1599,15 @@ Respond ONLY with valid JSON.`;
           direction: tool.direction,
           submitWithEnter: tool.submitWithEnter,
           coordinates: tool.coordinates,
+          allowSensitive: !!ctx.actionApproved,
         });
         if (!res.success) {
           return `Action failed: ${res.error || res.details}`;
         }
-        return `Action succeeded: ${res.details} (Current URL: ${res.resultingUrl})`;
+        const safeDetails = actSensitive?.isSensitive
+          ? `Typed [REDACTED ${actSensitive.fieldClass}, ${(tool.value || '').length} chars] into "${tool.target}".`
+          : res.details;
+        return `Action succeeded: ${safeDetails} (Current URL: ${res.resultingUrl})`;
       }
 
       case 'extract_data': {
@@ -2303,20 +2340,23 @@ Key observation rules:
         }
 
         if (action === 'start' && tool.actionOnDetect === 'auto_act') {
-          // Finding 7: auto_act requires explicit user confirmation when the watch is created
-          // Show the exact instruction, site and tab in the sidepanel
+          // Finding 7: auto_act requires explicit user confirmation when the watch is created (fail closed!)
           const tab = typeof chrome !== 'undefined' && chrome.tabs?.get ? await chrome.tabs.get(tabId).catch(() => null) : null;
-          const site = tab?.url ? new URL(tab.url).hostname : 'current page';
+          let site = 'current page';
+          try {
+            if (tab?.url) site = new URL(tab.url).hostname;
+          } catch { /* ignore invalid URL */ }
           const instruction = tool.autonomousInstruction || '(no instruction specified)';
 
-          if (ctx.callbacks.onHITLRequired) {
-            const approved = await ctx.callbacks.onHITLRequired(
-              tool,
-              `Authorize Autonomous Watch on ${site} (Tab #${tabId}) with instruction: "${instruction}"?`,
-            );
-            if (!approved) {
-              return `WATCH_BLOCKED: User declined autonomous action authorization for "${instruction}" on ${site}.`;
-            }
+          if (!ctx.callbacks.onHITLRequired) {
+            return `WATCH_BLOCKED: Cannot authorize autonomous watch on ${site} without user confirmation callback.`;
+          }
+          const approved = await ctx.callbacks.onHITLRequired(
+            tool,
+            `Authorize Autonomous Watch on ${site} (Tab #${tabId}) with instruction: "${instruction}"?`,
+          );
+          if (!approved) {
+            return `WATCH_BLOCKED: User declined autonomous action authorization for "${instruction}" on ${site}.`;
           }
         }
 
@@ -2330,6 +2370,7 @@ Key observation rules:
           allowSending: tool.allowSending,
           stopAfterChange: tool.stopAfterChange,
           timeoutSeconds: tool.timeoutSeconds,
+          withSound: tool.withSound,
         };
 
         const result = await startPageChangeDetector(tabId, watchOptions);

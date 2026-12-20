@@ -12,7 +12,6 @@ import {
   Sparkles,
   FileText,
   CheckCircle2,
-  AlertCircle,
   FileCode,
   HardDrive,
   Flame,
@@ -104,7 +103,7 @@ export const ResearchPanel: React.FC<ResearchPanelProps> = ({ onOpenWorkspacePat
       const providerConfig: ProviderConfig = {
         id: preset.id,
         label: preset.label,
-        baseUrl: local.customBaseUrl || preset.baseUrl,
+        baseUrl: (pId === 'custom' && local.customBaseUrl ? local.customBaseUrl.replace(/\/+$/, '') : preset.baseUrl),
         apiKey,
       };
 
@@ -150,7 +149,7 @@ export const ResearchPanel: React.FC<ResearchPanelProps> = ({ onOpenWorkspacePat
     // 2. Workspace reports
     await vfs.init();
     const allFiles = await vfs.listFiles('/research', true);
-    const reports = allFiles.filter((f) => f.name.includes('REPORT') || f.name.includes('notes'));
+    const reports = allFiles.filter((f) => f.extension === 'md' || f.name.includes('REPORT') || f.name.includes('DOSSIER') || f.name.includes('notes'));
     setSavedReports(reports);
   };
 
@@ -191,7 +190,7 @@ export const ResearchPanel: React.FC<ResearchPanelProps> = ({ onOpenWorkspacePat
     const providerConfig: ProviderConfig = {
       id: preset.id,
       label: preset.label,
-      baseUrl: local.customBaseUrl || preset.baseUrl,
+      baseUrl: (pId === 'custom' && local.customBaseUrl ? local.customBaseUrl.replace(/\/+$/, '') : preset.baseUrl),
       apiKey,
     };
 
@@ -262,7 +261,7 @@ export const ResearchPanel: React.FC<ResearchPanelProps> = ({ onOpenWorkspacePat
     const text = notes
       .map((n) => `## ${n.sourceTitle}\nSource: ${n.sourceUrl}\n\n${n.summary}`)
       .join('\n\n---\n\n');
-    navigator.clipboard.writeText(text);
+    if (typeof navigator !== 'undefined' && navigator.clipboard) { void navigator.clipboard.writeText(text).catch(() => {}); }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -273,7 +272,7 @@ export const ResearchPanel: React.FC<ResearchPanelProps> = ({ onOpenWorkspacePat
   };
 
   return (
-    <div className="flex flex-col h-full bg-slate-900 text-slate-100 overflow-hidden text-xs">
+    <div className="flex flex-col h-full bg-transparent text-slate-100 overflow-hidden text-xs">
       {/* Sub-tab Navigation */}
       <div className="p-2 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between gap-1">
         <div className="flex items-center gap-1">

@@ -125,7 +125,7 @@ export const TracePanel: React.FC<TracePanelProps> = ({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-900 text-slate-100">
+    <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-transparent text-slate-100 nim-scroll-fade-top">
       {macroError && (
         <div className="bg-rose-950/90 border border-rose-700/80 rounded-xl p-3 text-xs text-rose-300">
           {macroError}
@@ -242,7 +242,7 @@ export const TracePanel: React.FC<TracePanelProps> = ({
       )}
 
       {traceSteps.length === 0 ? (
-        <div className="bg-slate-800/40 border border-slate-800 rounded-xl p-6 text-center space-y-2">
+        <div className="nim-glass-card rounded-2xl p-6 text-center space-y-2">
           <Terminal className="w-8 h-8 text-slate-600 mx-auto" />
           <p className="text-sm font-medium text-slate-300">No Active Trace</p>
           <p className="text-xs text-slate-500 max-w-xs mx-auto">
@@ -254,7 +254,7 @@ export const TracePanel: React.FC<TracePanelProps> = ({
           {traceSteps.map((step, idx) => (
             <div
               key={step.stepNumber}
-              className="bg-slate-800/80 border border-slate-700/80 rounded-xl overflow-hidden shadow-sm"
+              className="nim-glass-card rounded-2xl overflow-hidden"
             >
               {/* Step Header */}
               <button

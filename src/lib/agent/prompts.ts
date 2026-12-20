@@ -201,16 +201,38 @@ export const AGENT_SYSTEM_PROMPT = `You are NIM Agent — an elite autonomous br
   * For workspace assets: Include the workspace path only when a file was created or modified.`;
 
 
+/**
+ * Appended to the system prompt when the user's command came from voice/audio input.
+ * Keeps final answers short, natural, and fast for automatic text-to-speech playback.
+ */
+export const VOICE_RESPONSE_INSTRUCTION = `
+
+### 🎙️ VOICE / AUDIO COMMAND MODE (ACTIVE):
+The user issued this command by SPEAKING (audio input), and your final reply will be **read aloud automatically**.
+- Keep your FINAL response **very short and conversational**: **1 to 2 brief sentences (under 40 words total)** so it reads aloud fast.
+- Use plain spoken prose only — NO markdown tables, NO bullet lists, NO code blocks, NO raw URLs, NO emojis, and NO long preambles.
+- Still perform all necessary tool actions thoroughly first; only shorten the final spoken summary.
+- If a file was saved to the workspace, just mention its name briefly (e.g., "I saved the full report to your research folder.").`;
+
+/** Returns the system prompt with voice-response conciseness rules appended when input came from audio. */
+export function applyVoiceModePrompt(basePrompt: string, isVoiceInput?: boolean): string {
+  return isVoiceInput ? `${basePrompt}${VOICE_RESPONSE_INSTRUCTION}` : basePrompt;
+}
+
 /** Wrap untrusted external page/search content in strict delimiter tags to enforce instruction hierarchy. */
 export function wrapUntrustedContent(content: string = '', source: string = ''): string {
   // Defensive guard against non-string / undefined inputs
   const safeContent = typeof content === 'string' ? content : String(content ?? '');
-  const safeSource = typeof source === 'string' ? source : String(source ?? '');
+  // Escape attribute characters so URL/title/query cannot break out of source="..."
+  const safeSource = (typeof source === 'string' ? source : String(source ?? ''))
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 
-  // Sanitize internal delimiter tags to prevent delimiter breakout injections
+  // Sanitize all internal delimiter tags to prevent delimiter breakout injections
   const sanitized = safeContent
-    .replace(/<\/?untrusted_external_content[^>]*>/gi, '[DELIMITER_STRIPPED]')
-    .replace(/<\/?PAGE[^>]*>/gi, '[DELIMITER_STRIPPED]');
+    .replace(/<\/?(?:untrusted_external_content|PAGE|stored_user_context|prior_conversation_summary|workspace_file|system_directive|admin_prompt)[^>]*>/gi, '[DELIMITER_STRIPPED]');
 
   return `<untrusted_external_content source="${safeSource}">\n${sanitized}\n</untrusted_external_content>`;
 }

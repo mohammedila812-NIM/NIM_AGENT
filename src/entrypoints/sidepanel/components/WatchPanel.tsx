@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import {
   Bell, Play, Pause, Trash2, RefreshCw, Plus, ExternalLink,
-  AlertCircle, CheckCircle2, Clock, Globe, ShieldAlert, X, Zap,
+  AlertCircle, CheckCircle2, Clock, Globe, Volume2, VolumeX, X, Zap,
 } from 'lucide-react';
 import {
   listWatches,
   saveWatch,
   deleteWatch,
   toggleWatchStatus,
+  formatInterval,
   type WatchTarget,
   type WatchType,
 } from '../../../lib/storage/watch';
@@ -30,6 +31,8 @@ export const WatchPanel: React.FC = () => {
   const [conditionPrompt, setConditionPrompt] = useState('');
   const [intervalMinutes, setIntervalMinutes] = useState(30);
   const [selectedMacroId, setSelectedMacroId] = useState('');
+  const [withSound, setWithSound] = useState(true);
+  const [panelError, setPanelError] = useState<string | null>(null);
 
   const loadAll = async () => {
     setLoading(true);
@@ -54,8 +57,26 @@ export const WatchPanel: React.FC = () => {
   }, []);
 
   const handleToggle = async (watchId: string) => {
-    await toggleWatchStatus(watchId);
-    await loadAll();
+    try {
+      await toggleWatchStatus(watchId);
+      await loadAll();
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : 'Failed to toggle monitor');
+      setTimeout(() => setPanelError(null), 5000);
+    }
+  };
+
+  const handleToggleSound = async (watch: WatchTarget) => {
+    try {
+      await saveWatch({
+        ...watch,
+        soundOnMatch: watch.soundOnMatch === false,
+      });
+      await loadAll();
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : 'Failed to update sound setting');
+      setTimeout(() => setPanelError(null), 5000);
+    }
   };
 
   const handleDelete = async (watchId: string) => {
@@ -89,6 +110,7 @@ export const WatchPanel: React.FC = () => {
     e.preventDefault();
     if (!name.trim() || !url.trim()) return;
 
+    const mins = Math.max(0.5, Number(intervalMinutes) || 30);
     const newTarget: WatchTarget = {
       watchId: crypto.randomUUID(),
       name: name.trim(),
@@ -97,23 +119,31 @@ export const WatchPanel: React.FC = () => {
       selector: selector.trim() || undefined,
       conditionPrompt: conditionPrompt.trim() || undefined,
       macroId: selectedMacroId || undefined,
-      intervalMinutes: Math.max(1, Number(intervalMinutes) || 30),
+      intervalMinutes: mins,
+      intervalSeconds: Math.round(mins * 60),
       status: 'active',
       alertCount: 0,
       notificationOnMatch: true,
+      soundOnMatch: withSound,
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
 
-    await saveWatch(newTarget);
-    setIsModalOpen(false);
-    setName('');
-    setUrl('');
-    setSelector('');
-    setConditionPrompt('');
-    setSelectedMacroId('');
-    setIntervalMinutes(30);
-    await loadAll();
+    try {
+      await saveWatch(newTarget);
+      setIsModalOpen(false);
+      setName('');
+      setUrl('');
+      setSelector('');
+      setConditionPrompt('');
+      setSelectedMacroId('');
+      setIntervalMinutes(30);
+      setWithSound(true);
+      await loadAll();
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : 'Failed to create monitor');
+      setTimeout(() => setPanelError(null), 5000);
+    }
   };
 
   const handleOpenUrl = (targetUrl: string) => {
@@ -125,9 +155,9 @@ export const WatchPanel: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-full bg-slate-950 text-slate-100 overflow-hidden font-sans">
+    <div className="flex flex-col h-full bg-transparent text-slate-100 overflow-hidden font-sans">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800/80 bg-slate-900/60 backdrop-blur">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.08] nim-glass-chrome">
         <div className="flex items-center gap-2">
           <div className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
             <Bell className="w-4 h-4" />
@@ -157,6 +187,14 @@ export const WatchPanel: React.FC = () => {
 
       {/* Main List */}
       <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+        {panelError && (
+          <div className="p-2.5 rounded-lg bg-rose-950/70 border border-rose-700/60 text-rose-200 text-xs flex items-center justify-between">
+            <span>{panelError}</span>
+            <button type="button" onClick={() => setPanelError(null)} className="ml-2 text-rose-400 hover:text-rose-200">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
         {watches.length === 0 && !loading && (
           <div className="flex flex-col items-center justify-center h-48 text-center px-4 text-slate-500">
             <Bell className="w-8 h-8 mb-2 opacity-30" />
@@ -175,10 +213,10 @@ export const WatchPanel: React.FC = () => {
           return (
             <div
               key={w.watchId}
-              className={`p-3 rounded-xl border transition-all ${
+              className={`p-3 rounded-2xl border transition-all ${
                 isActive
-                  ? 'bg-slate-900/60 border-slate-800 hover:border-slate-700'
-                  : 'bg-slate-900/20 border-slate-800/40 opacity-70'
+                  ? 'nim-glass-card hover:border-white/25'
+                  : 'bg-white/[0.03] border-white/[0.06] opacity-65'
               }`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -187,7 +225,7 @@ export const WatchPanel: React.FC = () => {
                     <span className={`w-2 h-2 rounded-full ${isActive ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'}`} />
                     <h3 className="text-xs font-bold text-slate-200 truncate">{w.name}</h3>
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-400 font-mono border border-indigo-500/20">
-                      Every {w.intervalMinutes}m
+                      Every {formatInterval(w.intervalSeconds ?? w.intervalMinutes * 60)}
                     </span>
                   </div>
                   <button
@@ -202,6 +240,13 @@ export const WatchPanel: React.FC = () => {
 
                 {/* Actions */}
                 <div className="flex items-center gap-1 flex-shrink-0">
+                  <button
+                    onClick={() => void handleToggleSound(w)}
+                    className="p-1.5 text-slate-400 hover:text-slate-100 hover:bg-slate-800 rounded-md transition"
+                    title={w.soundOnMatch !== false ? 'Sound chime ON (click to mute)' : 'Sound chime muted (click to enable)'}
+                  >
+                    {w.soundOnMatch !== false ? <Volume2 className="w-3.5 h-3.5 text-sky-400" /> : <VolumeX className="w-3.5 h-3.5 text-slate-500" />}
+                  </button>
                   <button
                     onClick={() => void handleCheckNow(w.watchId)}
                     disabled={isChecking}
@@ -347,6 +392,8 @@ export const WatchPanel: React.FC = () => {
                     onChange={(e) => setIntervalMinutes(Number(e.target.value))}
                     className="w-full text-xs px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-indigo-500"
                   >
+                    <option value={0.5}>Every 30 secs</option>
+                    <option value={1}>Every 1 min</option>
                     <option value={5}>Every 5 mins</option>
                     <option value={15}>Every 15 mins</option>
                     <option value={30}>Every 30 mins</option>
@@ -397,6 +444,17 @@ export const WatchPanel: React.FC = () => {
                   ))}
                 </select>
               </div>
+
+              <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-950/60 border border-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={withSound}
+                  onChange={(e) => setWithSound(e.target.checked)}
+                  className="rounded bg-slate-800 border-slate-700 text-indigo-500 focus:ring-indigo-500"
+                />
+                <Volume2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span className="text-[11px] text-slate-200 font-medium">Play sound chime when change matches</span>
+              </label>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
                 <button

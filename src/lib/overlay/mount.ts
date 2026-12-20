@@ -49,8 +49,9 @@ export function renderHighlight(rect: DOMRect, label: string): void {
 
   const box = document.createElement('div');
   box.className = 'nim-highlight-box';
-  box.style.top = `${rect.top + window.scrollY}px`;
-  box.style.left = `${rect.left + window.scrollX}px`;
+  // Host is position: fixed at viewport (0,0), so use viewport-relative rect coordinates directly
+  box.style.top = `${rect.top}px`;
+  box.style.left = `${rect.left}px`;
   box.style.width = `${rect.width}px`;
   box.style.height = `${rect.height}px`;
 

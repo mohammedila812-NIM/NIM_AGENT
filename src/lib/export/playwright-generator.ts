@@ -62,7 +62,15 @@ export function formatLocator(targetStr: string): string {
 
 /** Escapes string values for code output */
 function escapeString(val: string): string {
-  return val.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n');
+  return String(val ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+}
+const SAFE_WAIT_STATES = new Set(['visible', 'hidden', 'attached', 'detached']);
+function sanitizeWaitState(state?: string): string { return state && SAFE_WAIT_STATES.has(state) ? state : 'visible'; }
+function sanitizePixels(act: { direction?: string; pixels?: unknown }): number {
+  const fb = act.direction === 'up' ? -600 : 600;
+  if (typeof act.pixels !== 'number' || !Number.isFinite(act.pixels)) return fb;
+  const cl = Math.max(-50000, Math.min(50000, Math.round(act.pixels)));
+  return act.direction === 'up' ? -Math.abs(cl) : Math.abs(cl);
 }
 
 /**
@@ -76,7 +84,7 @@ export function generatePlaywrightTypeScript(
   const lines: string[] = [
     `import { test, expect } from '@playwright/test';`,
     '',
-    `test('${testTitle.replace(/'/g, "\\'")}', async ({ page }) => {`,
+    `test('${escapeString(testTitle)}', async ({ page }) => {`,
     `  // Set default timeout for dynamic elements`,
     `  page.setDefaultTimeout(10000);`,
     '',
@@ -137,8 +145,7 @@ export function generatePlaywrightTypeScript(
       }
 
       case 'scroll_page': {
-        const dir = act.direction === 'up' ? -600 : 600;
-        const px = act.pixels ? (act.direction === 'up' ? -act.pixels : act.pixels) : dir;
+        const px = sanitizePixels(act);
         lines.push(`  // Scroll viewport`);
         lines.push(`  await page.mouse.wheel(0, ${px});`);
         break;
@@ -146,7 +153,7 @@ export function generatePlaywrightTypeScript(
 
       case 'wait_for': {
         const selector = act.selector || 'body';
-        const state = act.state || 'visible';
+        const state = sanitizeWaitState(act.state);
         lines.push(`  // Wait for condition`);
         lines.push(`  await page.waitForSelector('${escapeString(selector)}', { state: '${state}' });`);
         break;
@@ -158,7 +165,9 @@ export function generatePlaywrightTypeScript(
         if (subAction === 'click') {
           lines.push(`  await page.locator('${escapeString(selector)}').first().click();`);
         } else if (subAction === 'type' && act.value !== undefined) {
-          lines.push(`  await page.locator('${escapeString(selector)}').first().fill('${escapeString(act.value)}');`);
+          const valCls = classifyFieldString(act.target || '', act.value);
+          const safeVal = valCls.isSensitive ? `[REDACTED_${valCls.fieldClass || 'SENSITIVE'}]` : act.value;
+          lines.push(`  await page.locator('${escapeString(selector)}').first().fill('${escapeString(safeVal)}');`);
         } else if (subAction === 'select' && act.option !== undefined) {
           lines.push(`  await page.locator('${escapeString(selector)}').first().selectOption('${escapeString(act.option)}');`);
         } else if (subAction === 'press_key' && act.key) {
@@ -264,8 +273,7 @@ export function generatePlaywrightPython(
       }
 
       case 'scroll_page': {
-        const dir = act.direction === 'up' ? -600 : 600;
-        const px = act.pixels ? (act.direction === 'up' ? -act.pixels : act.pixels) : dir;
+        const px = sanitizePixels(act);
         lines.push(`        # Scroll viewport`);
         lines.push(`        page.mouse.wheel(0, ${px})`);
         break;
@@ -273,7 +281,7 @@ export function generatePlaywrightPython(
 
       case 'wait_for': {
         const selector = act.selector || 'body';
-        const state = act.state || 'visible';
+        const state = sanitizeWaitState(act.state);
         lines.push(`        # Wait for condition`);
         lines.push(`        page.wait_for_selector('${escapeString(selector)}', state='${state}')`);
         break;

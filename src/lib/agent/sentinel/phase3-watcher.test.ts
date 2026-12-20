@@ -22,7 +22,7 @@ describe('Phase 3 Sentinel Watcher Tests', () => {
   function runInIsolatedContext(
     fn: (...args: any[]) => any,
     args: any[],
-    options: { url?: string; html?: string; chromeMock?: any } = {}
+    options: { url?: string; html?: string; chromeMock?: any; onCreateOscillator?: () => void } = {}
   ) {
     const url = options.url || 'https://example.com/app';
     const html = options.html || '<!DOCTYPE html><html><head><title>Test App</title></head><body><main id="content">$100</main></body></html>';
@@ -46,13 +46,16 @@ describe('Phase 3 Sentinel Watcher Tests', () => {
       currentTime = 0;
       resume = vi.fn().mockResolvedValue(undefined);
       close = vi.fn().mockResolvedValue(undefined);
-      createOscillator = () => ({
-        type: 'sine',
-        frequency: { setValueAtTime: vi.fn() },
-        connect: vi.fn(),
-        start: vi.fn(),
-        stop: vi.fn(),
-      });
+      createOscillator = () => {
+        options.onCreateOscillator?.();
+        return {
+          type: 'sine',
+          frequency: { setValueAtTime: vi.fn() },
+          connect: vi.fn(),
+          start: vi.fn(),
+          stop: vi.fn(),
+        };
+      };
       createGain = () => ({
         gain: {
           setValueAtTime: vi.fn(),
@@ -217,5 +220,44 @@ describe('Phase 3 Sentinel Watcher Tests', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain('Target element "#non-existent-button-xyz" was not found on the page.');
+  });
+
+  it('respects withSound parameter (plays chime only when soundEnabled !== false)', () => {
+    // 1. Muted (soundEnabled = false)
+    let oscillatorCalls = 0;
+    const { win: winMuted, sentMessages: msgsMuted } = runInIsolatedContext(
+      sentinelInjectedWatcher,
+      ['page', 'any', 'any change', 'notify', '', false, 60, false],
+      { onCreateOscillator: () => { oscillatorCalls++; } },
+    );
+
+    // Pass settle gate
+    vi.advanceTimersByTime(1100);
+    const mainMuted = winMuted.document.querySelector('main');
+    if (mainMuted) mainMuted.textContent = 'Changed silently';
+    vi.advanceTimersByTime(1500);
+
+    expect(msgsMuted.length).toBe(1);
+    expect((msgsMuted[0] as { withSound?: boolean }).withSound).toBe(false);
+    expect(oscillatorCalls).toBe(0);
+    winMuted.__nimSentinelWatcher?.stop();
+
+    // 2. Audible (soundEnabled = true)
+    let audibleCalls = 0;
+    const { win: winAudible, sentMessages: msgsAudible } = runInIsolatedContext(
+      sentinelInjectedWatcher,
+      ['page', 'any', 'any change', 'notify', '', false, 60, true],
+      { onCreateOscillator: () => { audibleCalls++; } },
+    );
+
+    vi.advanceTimersByTime(1100);
+    const mainAudible = winAudible.document.querySelector('main');
+    if (mainAudible) mainAudible.textContent = 'Changed with sound';
+    vi.advanceTimersByTime(1500);
+
+    expect(msgsAudible.length).toBe(1);
+    expect((msgsAudible[0] as { withSound?: boolean }).withSound).toBe(true);
+    expect(audibleCalls).toBeGreaterThan(0);
+    winAudible.__nimSentinelWatcher?.stop();
   });
 });

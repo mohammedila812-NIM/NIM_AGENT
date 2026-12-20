@@ -410,22 +410,23 @@ test.describe('SG-10: End-to-End Sensitive Payment Guard & HITL UI Workflow', ()
     await sidePanelPage.bringToFront();
     await sidePanelPage.locator('button[title="Tasks & Macros"]').click();
 
-    // 4. Set up dialog handler for window.prompt
-    let dialogSeen = false;
-    sidePanelPage.on('dialog', async (dialog) => {
-      dialogSeen = true;
-      expect(dialog.message()).toContain('card_number');
-      await dialog.accept('4111 1111 1111 1111');
-    });
-
-    // 5. Click Replay button on the macro
+    // 4. Click Replay button on the macro (opens Liquid Glass masked input modal)
     const replayBtn = sidePanelPage.locator('button:has-text("Replay")').first();
     await expect(replayBtn).toBeVisible({ timeout: 10_000 });
     await replayBtn.click();
 
-    // 6. Assert: Dialog was accepted and target field was filled
+    // 5. Fill the masked modal and confirm
+    const modal = sidePanelPage.locator('[data-testid="sensitive-macro-modal"]');
+    await expect(modal).toBeVisible({ timeout: 10_000 });
+    await expect(modal).toContainText('card_number');
+    const modalInput = sidePanelPage.locator('[data-testid="sensitive-macro-input"]');
+    await expect(modalInput).toHaveAttribute('type', 'password');
+    await modalInput.fill('4111 1111 1111 1111');
+    await sidePanelPage.locator('[data-testid="sensitive-macro-confirm"]').click();
+
+    // 6. Assert: Target field was filled and modal closed
     await expect(targetPage.locator('input#card_num')).toHaveValue('4111 1111 1111 1111', { timeout: 10_000 });
-    expect(dialogSeen).toBe(true);
+    await expect(modal).toBeHidden({ timeout: 5_000 });
 
     // 7. Assert: The stored macro file STILL contains {{SENSITIVE:...}}, secret was NEVER written to storage
     const stored = await sidePanelPage.evaluate(async () => {

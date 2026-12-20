@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Key, Globe, Cpu, DollarSign, Save, Check, RefreshCw, Shield, AlertTriangle, Sparkles, Eye, EyeOff, Zap, Wrench, Download, Power, Bot, Code2, Network, Trash2 } from 'lucide-react';
+import { Key, Globe, Cpu, DollarSign, Save, Check, RefreshCw, Shield, AlertTriangle, Sparkles, Eye, EyeOff, Zap, Wrench, Download, Power, Bot, Code2, Network, Trash2, Volume2 } from 'lucide-react';
+import { playAlertChime } from '../../../lib/voice/speech';
 import { PROVIDER_PRESETS } from '../../../lib/llm/providers';
-import { saveProviderKeys, loadProviderKeys, saveWorkerConfig, loadWorkerConfig, saveSpecialistSettings, loadSpecialistSettings } from '../../../lib/storage/secure';
+import { saveProviderKeys, loadProviderKeys, clearProviderKeys, saveWorkerConfig, loadWorkerConfig, saveSpecialistSettings, loadSpecialistSettings } from '../../../lib/storage/secure';
 import { discoverModels, sortModelsForDisplay, isChatModel, inferVisionSupport, type DiscoveredModel } from '../../../lib/llm/model-registry';
 import { DEFAULT_LIMITS, resetDailyCounters, type CostLimits } from '../../../lib/agent/cost-guard';
 import { exportDevToolsAuditLogJson } from '../../../lib/agent/devtools/audit-log';
@@ -36,7 +37,9 @@ export const SettingsPanel: React.FC = () => {
   // Worker / Sub-agent configuration
   const [workerProviderId, setWorkerProviderId] = useState('nim-cloud');
   const [workerApiKey, setWorkerApiKey] = useState('');
+  const [workerBaseUrl, setWorkerBaseUrl] = useState('');
   const [workerModelId, setWorkerModelId] = useState('meta/llama-3.1-8b-instruct');
+  const [noticeBanner, setNoticeBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // DevTools (CDP) configuration
   const [devtoolsEnabled, setDevtoolsEnabled] = useState(false);
@@ -48,6 +51,7 @@ export const SettingsPanel: React.FC = () => {
   const [enablePassiveExtraction, setEnablePassiveExtraction] = useState(false);
   const [graphStats, setGraphStats] = useState<{ nodeCount: number; edgeCount: number }>({ nodeCount: 0, edgeCount: 0 });
   const [clearSuccess, setClearSuccess] = useState(false);
+  const [alertSoundPreset, setAlertSoundPreset] = useState<'chime' | 'double' | 'muted'>('chime');
 
   useEffect(() => {
     void loadSettings();
@@ -63,6 +67,7 @@ export const SettingsPanel: React.FC = () => {
       'devtoolsEnabled',
       'devtoolsMaxTier',
       'enablePassiveExtraction',
+      'alertSoundPreset',
     ])) as {
       activeProviderId?: string;
       customBaseUrl?: string;
@@ -72,11 +77,13 @@ export const SettingsPanel: React.FC = () => {
       devtoolsEnabled?: boolean;
       devtoolsMaxTier?: string;
       enablePassiveExtraction?: boolean;
+      alertSoundPreset?: 'chime' | 'double' | 'muted';
     };
 
     if (local.devtoolsEnabled !== undefined) setDevtoolsEnabled(local.devtoolsEnabled);
     if (local.devtoolsMaxTier) setDevtoolsMaxTier(local.devtoolsMaxTier);
     if (local.enablePassiveExtraction !== undefined) setEnablePassiveExtraction(local.enablePassiveExtraction);
+    if (local.alertSoundPreset) setAlertSoundPreset(local.alertSoundPreset);
     try {
       const stats = await getGraphStats();
       setGraphStats(stats);
@@ -106,6 +113,7 @@ export const SettingsPanel: React.FC = () => {
     if (workerConfig) {
       if (workerConfig.providerId) setWorkerProviderId(workerConfig.providerId);
       if (workerConfig.apiKey) setWorkerApiKey(workerConfig.apiKey);
+      if (workerConfig.baseUrl) setWorkerBaseUrl(workerConfig.baseUrl);
       if (workerConfig.modelId) setWorkerModelId(workerConfig.modelId);
     }
 
@@ -116,14 +124,15 @@ export const SettingsPanel: React.FC = () => {
 
   const handleFetchModels = async () => {
     const cleanKey = apiKey.trim();
-    if (!cleanKey) {
-      alert('Please enter your API Key first.');
+    if (!cleanKey && providerId !== 'ollama') {
+      setTestStatus({ status: 'error', message: 'Please enter your API Key first.' });
       return;
     }
     setIsLoadingModels(true);
     try {
       const preset = PROVIDER_PRESETS.find((p) => p.id === providerId);
-      const baseUrl = providerId === 'custom' ? customBaseUrl.trim() : preset?.baseUrl || 'https://integrate.api.nvidia.com/v1';
+      const rawBase = providerId === 'custom' ? customBaseUrl.trim() : preset?.baseUrl || 'https://integrate.api.nvidia.com/v1';
+      const baseUrl = rawBase.replace(/\/+$/, '');
 
       const list = await discoverModels({
         id: providerId,
@@ -136,14 +145,14 @@ export const SettingsPanel: React.FC = () => {
       setModels(sorted);
 
       if (sorted.length > 0) {
-        // Find flagship or first chat model
         const currentValid = sorted.find((m) => m.id === selectedModelId);
         if (!currentValid) {
           setSelectedModelId(sorted[0].id);
         }
+        setTestStatus({ status: 'success', message: `Discovered ${sorted.length} chat model(s).` });
       }
     } catch (err: unknown) {
-      alert(`Could not discover models: ${err instanceof Error ? err.message : String(err)}`);
+      setTestStatus({ status: 'error', message: `Could not discover models: ${err instanceof Error ? err.message : String(err)}` });
     } finally {
       setIsLoadingModels(false);
     }
@@ -156,10 +165,11 @@ export const SettingsPanel: React.FC = () => {
     setTestStatus({ status: 'idle', message: '' });
     // Auto-update model to the provider's default model
     setSelectedModelId(PROVIDER_DEFAULT_MODELS[newId] ?? 'meta/llama-3.2-11b-vision-instruct');
-    // Eagerly load the stored key for the newly selected provider
+    // Eagerly load the stored key for the newly selected provider (never leak previous provider's search key!)
     const saved = await loadProviderKeys(newId);
     setApiKey(saved?.llmApiKey ?? '');
-    if (saved?.searchApiKey) setSearchApiKey(saved.searchApiKey);
+    setSearchApiKey(saved?.searchApiKey ?? '');
+    setSearchProvider(saved?.searchProvider ?? 'brave');
   };
 
   const handleTestApiKey = async () => {
@@ -171,7 +181,8 @@ export const SettingsPanel: React.FC = () => {
     setTestStatus({ status: 'testing', message: 'Testing connection to provider...' });
     try {
       const preset = PROVIDER_PRESETS.find((p) => p.id === providerId);
-      const baseUrl = (providerId === 'custom' && customBaseUrl.trim()) ? customBaseUrl.trim() : preset?.baseUrl || 'https://integrate.api.nvidia.com/v1';
+      const rawBase = (providerId === 'custom' && customBaseUrl.trim()) ? customBaseUrl.trim() : preset?.baseUrl || 'https://integrate.api.nvidia.com/v1';
+      const baseUrl = rawBase.replace(/\/+$/, '');
       const testModel = selectedModelId || PROVIDER_DEFAULT_MODELS[providerId] || 'meta/llama-3.2-11b-vision-instruct';
 
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -208,7 +219,11 @@ export const SettingsPanel: React.FC = () => {
     const cleanSearchApiKey = searchApiKey.trim();
 
     if (!cleanApiKey && providerId !== 'ollama') {
-      alert(`Please enter a valid API key for ${providerId} before saving.`);
+      setNoticeBanner({ type: 'error', text: `Please enter a valid API key for ${providerId} before saving.` });
+      return;
+    }
+    if (providerId === 'custom' && !customBaseUrl.trim()) {
+      setNoticeBanner({ type: 'error', text: 'Please enter a Custom Base URL before saving.' });
       return;
     }
 
@@ -221,6 +236,7 @@ export const SettingsPanel: React.FC = () => {
     await saveWorkerConfig({
       providerId: workerProviderId,
       apiKey: workerApiKey.trim(),
+      baseUrl: workerProviderId === 'custom' ? workerBaseUrl.trim().replace(/\/+$/, '') : undefined,
       modelId: workerModelId.trim(),
     });
 
@@ -237,7 +253,7 @@ export const SettingsPanel: React.FC = () => {
 
     await chrome.storage.local.set({
       activeProviderId: providerId,
-      customBaseUrl: providerId === 'custom' ? customBaseUrl.trim() : '',
+      customBaseUrl: providerId === 'custom' ? customBaseUrl.trim().replace(/\/+$/, '') : '',
       selectedModelId,
       selectedModel: chosenModel,
       searchProvider,
@@ -245,10 +261,12 @@ export const SettingsPanel: React.FC = () => {
       devtoolsEnabled,
       devtoolsMaxTier,
       enablePassiveExtraction,
+      alertSoundPreset,
     });
 
+    setNoticeBanner({ type: 'success', text: 'Configuration saved and activated!' });
     setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 2500);
+    setTimeout(() => { setSaveSuccess(false); setNoticeBanner(null); }, 2500);
   };
 
   const handleClearGraph = async () => {
@@ -288,9 +306,9 @@ export const SettingsPanel: React.FC = () => {
   };
 
   return (
-    <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-4 space-y-6 bg-slate-900 text-slate-100 text-xs">
+    <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-4 space-y-5 bg-transparent text-slate-100 text-xs nim-scroll-fade-top">
       {/* Session Storage Honesty Banner */}
-      <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-3.5 space-y-1 text-slate-300">
+      <div className="nim-inset-group p-3.5 space-y-1 text-slate-200">
         <div className="flex items-center gap-1.5 font-semibold text-brand-400">
           <Shield className="w-4 h-4" />
           <span>Local Storage Security Model</span>
@@ -339,6 +357,22 @@ export const SettingsPanel: React.FC = () => {
             <Key className="w-3.5 h-3.5 text-brand-400" />
             <span>LLM API Key ({providerId === 'gemini' ? 'AIzaSy...' : providerId === 'ollama' ? 'Optional for local' : 'nvapi-... / sk-...'})</span>
           </label>
+          {apiKey && (
+            <button
+              type="button"
+              onClick={async () => {
+                await clearProviderKeys(providerId);
+                setApiKey('');
+                setTestStatus({ status: 'idle', message: '' });
+                setNoticeBanner({ type: 'success', text: `Cleared saved API key for ${providerId}.` });
+                setTimeout(() => setNoticeBanner(null), 2500);
+              }}
+              className="text-[10px] text-rose-400 hover:text-rose-300 underline font-mono"
+              title="Clear saved API key for this provider"
+            >
+              Reset Key
+            </button>
+          )}
         </div>
 
         <div className="relative">
@@ -429,7 +463,7 @@ export const SettingsPanel: React.FC = () => {
           <button
             type="button"
             onClick={handleFetchModels}
-            disabled={!apiKey || isLoadingModels}
+            disabled={(!apiKey && providerId !== 'ollama') || isLoadingModels}
             className="text-brand-400 hover:text-brand-300 disabled:opacity-40 flex items-center gap-1 font-medium"
           >
             <RefreshCw className={`w-3 h-3 ${isLoadingModels ? 'animate-spin' : ''}`} />
@@ -527,6 +561,19 @@ export const SettingsPanel: React.FC = () => {
           </select>
         </div>
 
+        {workerProviderId === 'custom' && (
+          <div className="space-y-1.5">
+            <label className="text-[11px] text-slate-400">Worker Custom Base URL</label>
+            <input
+              type="url"
+              value={workerBaseUrl}
+              onChange={(e) => setWorkerBaseUrl(e.target.value)}
+              placeholder="https://api.example.com/v1"
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-mono focus:outline-none focus:border-brand-500"
+            />
+          </div>
+        )}
+
         <div className="space-y-1.5">
           <label className="text-[11px] text-slate-400">Worker API Key (Optional — defaults to Primary Key if empty)</label>
           <input
@@ -561,7 +608,8 @@ export const SettingsPanel: React.FC = () => {
             type="button"
             onClick={async () => {
               await resetDailyCounters();
-              alert("Today's token and cost counters have been reset to zero.");
+              setNoticeBanner({ type: 'success', text: "Today's token and cost counters reset to zero." });
+              setTimeout(() => setNoticeBanner(null), 3000);
             }}
             className="text-[11px] text-brand-400 hover:text-brand-300 underline font-mono"
           >
@@ -1063,8 +1111,8 @@ export const SettingsPanel: React.FC = () => {
         </div>
       </div>
 
-            {/* Knowledge Graph & Memory */}
-      <div className="space-y-3 p-3 bg-slate-950/60 border border-slate-800 rounded-xl">
+      {/* Knowledge Graph & Memory */}
+      <div className="space-y-3 p-3.5 nim-inset-group">
         <div className="flex items-center gap-2">
           <Network className="w-4 h-4 text-purple-400" />
           <h3 className="font-semibold text-slate-200">Knowledge Graph & Memory</h3>
@@ -1105,14 +1153,64 @@ export const SettingsPanel: React.FC = () => {
         </div>
       </div>
 
-      {/* Save Button */}
-      <button
-        type="submit"
-        className="w-full py-2.5 bg-brand-600 hover:bg-brand-500 text-white font-medium rounded-xl flex items-center justify-center gap-1.5 transition shadow-lg shadow-brand-900/30 text-sm"
-      >
-        {saveSuccess ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
-        {saveSuccess ? 'Settings Saved Successfully' : 'Save Configuration'}
-      </button>
+      {/* Sentinel Notification Sound Preset */}
+      <div className="space-y-2.5 p-3.5 nim-inset-group">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Volume2 className="w-4 h-4 text-sky-400" />
+            <h3 className="font-semibold text-slate-200">Sentinel Alert Sound</h3>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (alertSoundPreset !== 'muted') {
+                void playAlertChime(alertSoundPreset);
+              }
+            }}
+            disabled={alertSoundPreset === 'muted'}
+            className="px-2.5 py-1 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-40 border border-sky-500/30 text-sky-300 rounded-lg text-[11px] font-medium transition"
+          >
+            Test Chime
+          </button>
+        </div>
+        <div className="grid grid-cols-3 gap-2 text-xs">
+          {([
+            { id: 'chime', label: 'Soft Chime' },
+            { id: 'double', label: 'Double Ping' },
+            { id: 'muted', label: 'Muted (Silent)' },
+          ] as const).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setAlertSoundPreset(opt.id)}
+              className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium transition ${
+                alertSoundPreset === opt.id
+                  ? 'bg-sky-600/25 border-sky-500 text-sky-200'
+                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {noticeBanner && (
+        <div className={`p-2.5 rounded-xl border text-xs ${noticeBanner.type === 'error' ? 'bg-rose-950/70 border-rose-700/70 text-rose-200' : 'bg-emerald-950/70 border-emerald-700/70 text-emerald-200'}`}>
+          {noticeBanner.text}
+        </div>
+      )}
+
+      {/* Sticky Floating Glass Save Button */}
+      <div className="sticky bottom-0 pt-2 pb-1">
+        <button
+          type="submit"
+          className="w-full py-2.5 bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-white font-semibold rounded-2xl flex items-center justify-center gap-1.5 shadow-dock border border-emerald-300/30 text-sm nim-pressable"
+        >
+          {saveSuccess ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
+          {saveSuccess ? 'Settings Saved Successfully' : 'Save Configuration'}
+        </button>
+      </div>
     </form>
   );
 };

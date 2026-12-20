@@ -109,7 +109,7 @@ async function pressEnterFallback(tabId: number): Promise<ReflectResult> {
   }
 }
 
-export function scrollToElementWorker(sel?: string) {
+export function scrollToElementWorker(sel: string | null) {
   const el = sel ? document.querySelector(sel) : document.activeElement;
   el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
@@ -119,7 +119,7 @@ async function scrollToElementFallback(tabId: number, selector?: string): Promis
     await chrome.scripting.executeScript({
       target: { tabId },
       func: scrollToElementWorker,
-      args: [selector],
+      args: [selector ?? null],
     });
     // Give scroll time to settle
     await new Promise(res => setTimeout(res, 600));

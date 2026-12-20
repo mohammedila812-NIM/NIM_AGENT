@@ -95,9 +95,8 @@ function buildElementLabel(el: Element): string {
   const placeholder = inputEl.placeholder ?? '';
   const title = el.getAttribute('title') ?? '';
   const text = el.textContent?.replace(/\s+/g, ' ').trim() ?? '';
-  const value = inputEl.value ?? '';
-
-  return (associated || aria || placeholder || text || title || value).slice(0, 80);
+  // Never fall back to inputEl.value in labels (prevents leaking passwords/cards/OTPs!)
+  return (associated || aria || placeholder || text || title).slice(0, 80);
 }
 
 function describeKind(el: Element): string {
@@ -204,7 +203,9 @@ export function extractPageState(focusSelector?: string): PageState {
         .slice(0, 12)
         .map((o) => o.text.trim())
         .filter(Boolean);
-      entry.value = selectEl.value;
+      if (!(typeof entry.value === 'string' && entry.value.startsWith('[REDACTED'))) {
+        entry.value = selectEl.value;
+      }
     }
 
     el.setAttribute('data-nim-id', String(idx));

@@ -28,7 +28,7 @@ export async function validateAction(
   options?: { allowApprovedSensitive?: boolean },
 ): Promise<ActionValidation> {
   // 1. Block sensitive field auto-fill
-  if (!options?.allowApprovedSensitive && actionType === 'type_text' && isSensitiveFieldName(actionTarget)) {
+  if (!options?.allowApprovedSensitive && (actionType === 'type_text' || actionType === 'act_on_element') && isSensitiveFieldName(actionTarget)) {
     await appendSecurityEvent({
       type: 'action_blocked',
       action: actionType,

@@ -18,6 +18,8 @@ export interface CreateWatchOptions {
   intervalSeconds?: number;
   /** Interval in minutes (legacy — use when user says "every 5 minutes"). */
   intervalMinutes?: number;
+  /** Play sound notification chime when monitor detects a match (default: true). */
+  withSound?: boolean;
 }
 
 /**
@@ -57,6 +59,7 @@ export async function executeCreateWatch(options: CreateWatchOptions): Promise<s
     status: 'active',
     alertCount: 0,
     notificationOnMatch: true,
+    soundOnMatch: options.withSound ?? true,
     createdAt: now,
     updatedAt: now,
   };
@@ -66,6 +69,7 @@ export async function executeCreateWatch(options: CreateWatchOptions): Promise<s
   const humanInterval = formatInterval(intervalSeconds);
   const condPart = newWatch.conditionPrompt ? ` | Condition: "${newWatch.conditionPrompt}"` : '';
   const selPart = newWatch.selector ? ` | Selector: \`${newWatch.selector}\`` : '';
+  const soundPart = newWatch.soundOnMatch !== false ? 'Enabled (audio chime)' : 'Muted (visual only)';
   const mv3Notice = intervalSeconds < 30
     ? '\n- **Notice:** In background watch mode, Chrome MV3 alarms enforce a 30-second minimum wake interval.'
     : '';
@@ -74,6 +78,7 @@ export async function executeCreateWatch(options: CreateWatchOptions): Promise<s
 - **Name:** "${newWatch.name}"
 - **URL:** ${newWatch.url}
 - **Interval:** Every ${humanInterval}
+- **Sound Notification:** ${soundPart}
 - **Status:** 🟢 Active (Scheduled in background)${condPart}${selPart}${mv3Notice}
 - **Watch ID:** \`${watchId}\`
 

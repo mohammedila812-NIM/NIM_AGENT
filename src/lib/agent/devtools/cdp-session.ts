@@ -150,11 +150,19 @@ export function truncateCdpResult<T>(result: T, maxBytes: number = MAX_RESULT_BY
 
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 
+export interface MockRequestRule {
+  urlPattern: string;
+  responseCode: number;
+  responseBody: string;
+  responseHeaders?: Record<string, string>;
+}
+
 class CDPSessionManager {
   private attachedTabs = new Set<number>();
   private idleTimers = new Map<number, ReturnType<typeof setTimeout>>();
   private rateLimiters = new Map<number, RateLimiter>();
   private undoStacks = new Map<number, DevToolsUndoSnapshot[]>();
+  private mockRules = new Map<number, MockRequestRule[]>();
   private listenersInstalled = false;
 
   constructor() {
@@ -195,6 +203,13 @@ class CDPSessionManager {
           }
         });
       }
+      if (chrome.debugger?.onEvent?.addListener) {
+        chrome.debugger.onEvent.addListener((source: { tabId?: number }, method: string, params?: unknown) => {
+          if (method === 'Fetch.requestPaused' && source.tabId && params && typeof params === 'object') {
+            void this.handleFetchRequestPaused(source.tabId, params as { requestId?: string; request?: { url?: string } });
+          }
+        });
+      }
     } catch {
       // Handled in build-time / fake-browser environments where onDetach throws
     }
@@ -214,6 +229,57 @@ class CDPSessionManager {
     this.idleTimers.set(tabId, timer);
   }
 
+  private async handleFetchRequestPaused(
+    tabId: number,
+    event: { requestId?: string; request?: { url?: string } },
+  ): Promise<void> {
+    const requestId = event.requestId;
+    if (!requestId) return;
+    const reqUrl = event.request?.url || '';
+    const rules = this.mockRules.get(tabId) ?? [];
+    const matched = rules.find((r) => {
+      if (r.urlPattern === '*' || r.urlPattern === '') return true;
+      const escaped = r.urlPattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+      try {
+        return new RegExp(`^${escaped}$`, 'i').test(reqUrl) || reqUrl.includes(r.urlPattern.replace(/\*/g, ''));
+      } catch {
+        return false;
+      }
+    });
+
+    try {
+      if (matched) {
+        const headers = Object.entries(matched.responseHeaders ?? { 'content-type': 'application/json' }).map(
+          ([name, value]) => ({ name, value }),
+        );
+        const bytes = new TextEncoder().encode(matched.responseBody ?? '');
+        let binary = '';
+        for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+        const body = btoa(binary);
+        await chrome.debugger.sendCommand({ tabId }, 'Fetch.fulfillRequest', {
+          requestId,
+          responseCode: matched.responseCode,
+          responseHeaders: headers,
+          body,
+        });
+      } else {
+        await chrome.debugger.sendCommand({ tabId }, 'Fetch.continueRequest', { requestId });
+      }
+    } catch {
+      // Tab may have detached/navigated while handling paused request
+    }
+  }
+
+  registerMockRule(tabId: number, rule: MockRequestRule): void {
+    const list = this.mockRules.get(tabId) ?? [];
+    list.push(rule);
+    this.mockRules.set(tabId, list);
+  }
+
+  clearMockRules(tabId: number): void {
+    this.mockRules.delete(tabId);
+  }
+
   private cleanupSession(tabId: number): void {
     this.attachedTabs.delete(tabId);
     const timer = this.idleTimers.get(tabId);
@@ -222,6 +288,7 @@ class CDPSessionManager {
       this.idleTimers.delete(tabId);
     }
     this.rateLimiters.delete(tabId);
+    this.mockRules.delete(tabId);
   }
 
   /**
@@ -243,9 +310,9 @@ class CDPSessionManager {
    */
   async attach(tabId: number, requestedTier: DevToolsTier = 'T0'): Promise<{ success: boolean; error?: string }> {
     try {
-      // 1. Verify master switch is enabled in Settings
+      // 1. Verify master switch is explicitly enabled in Settings (fail closed)
       const local = await chrome.storage.local.get(['devtoolsEnabled', 'devtoolsMaxTier']);
-      if (local.devtoolsEnabled === false) {
+      if (local.devtoolsEnabled !== true) {
         return {
           success: false,
           error: 'DEVTOOLS_DISABLED: Chrome DevTools control is disabled. Please enable it in Settings under "Chrome DevTools (CDP) Control".',
@@ -365,10 +432,10 @@ class CDPSessionManager {
       }
     }
 
-    // 2. Fetch current tier or auto-elevate within user's configured ceiling
+    // 2. Fetch current tier (default to conservative T1 ceiling when unset)
     let currentTier = await getDevToolsSessionTier(tabId);
     const local = await chrome.storage.local.get(['devtoolsMaxTier']);
-    const configuredCeiling = (local.devtoolsMaxTier as DevToolsTier) || 'T2';
+    const configuredCeiling = (local.devtoolsMaxTier as DevToolsTier) || 'T1';
 
     if (!currentTier) {
       currentTier = configuredCeiling;
@@ -442,12 +509,17 @@ class CDPSessionManager {
       return { success: false, error: err };
     }
 
-    // 6. HITL for T2 (Writes) and T3 (Execution)
+    // 6. HITL for T2 (Writes) and T3 (Execution) — explicitly covers all mutating/exec CDP methods!
     const requiresHitl = method.startsWith('DOM.set') ||
+      method === 'DOM.removeAttribute' ||
+      method === 'DOM.removeNode' ||
+      method === 'Page.handleJavaScriptDialog' ||
       method.startsWith('CSS.set') ||
       method.startsWith('Debugger.set') ||
       method.startsWith('Fetch.') ||
       (method === 'Runtime.evaluate' && !isInternalReadEval) ||
+      method === 'Runtime.callFunctionOn' ||
+      method === 'Input.insertText' ||
       method.startsWith('Input.dispatch');
 
     const payloadHash = await computePayloadHash({ method, params });

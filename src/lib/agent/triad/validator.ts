@@ -47,12 +47,22 @@ export async function captureSnapshot(tabId: number): Promise<PageSnapshot> {
   const fingerprint = await chrome.scripting.executeScript({
     target: { tabId },
     func: () => {
-      // Collect visible text + input values for a cheap DOM fingerprint
+      // Non-reversible FNV-1a hash over DOM text + non-sensitive input metadata (NEVER send btoa of passwords!)
       const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input, textarea, select'))
-        .map(el => `${el.name ?? el.id}=${(el as HTMLInputElement).value ?? ''}`)
+        .map((el) => {
+          const t = (el.type || '').toLowerCase();
+          const len = (el.value || '').length;
+          return `${el.name ?? el.id}:${t}:${len}`;
+        })
         .join('|');
-      const bodyText = (document.body?.innerText ?? '').slice(0, 500);
-      return btoa(encodeURIComponent(inputs + bodyText)).slice(0, 64);
+      const bodyText = (document.body?.innerText ?? '').slice(0, 2000);
+      const raw = `${inputs}::${bodyText}`;
+      let hash = 2166136261;
+      for (let i = 0; i < raw.length; i++) {
+        hash ^= raw.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+      }
+      return `fnv_${(hash >>> 0).toString(16)}_${raw.length}`;
     },
   });
 

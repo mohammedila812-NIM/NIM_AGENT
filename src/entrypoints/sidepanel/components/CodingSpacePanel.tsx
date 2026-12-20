@@ -9,8 +9,6 @@ import {
   Sparkles,
   Terminal,
   Eye,
-  FileCode,
-  FolderOpen,
   Plus,
   RefreshCw,
 } from 'lucide-react';
@@ -50,21 +48,30 @@ return items.map(m => m.name.toUpperCase());
   // AI Assistant State
   const [aiPrompt, setAiPrompt] = useState('');
   const [isAiGenerating, setIsAiGenerating] = useState(false);
+  const [isCreatingFile, setIsCreatingFile] = useState(false);
+  const [newFilename, setNewFilename] = useState('');
+  const [editorError, setEditorError] = useState<string | null>(null);
 
-  const loadCodeFiles = async () => {
+  const loadCodeFiles = async (allowSeed = true) => {
     await vfs.init();
     await vfs.ensureFolder('/code');
     const all = await vfs.listFiles('/code', true);
     setCodeFiles(all);
 
-    // If demo.js doesn't exist, create it
-    const demo = await vfs.readFile('/code/demo.js');
-    if (!demo && all.length === 0) {
-      await vfs.writeFile('/code/demo.js', code, {
-        createdBy: 'system',
-        tags: ['code', 'javascript', 'demo'],
-      });
-      await loadCodeFiles();
+    // If demo.js doesn't exist, create it once (avoid infinite recursion if write fails)
+    if (allowSeed && all.length === 0) {
+      const demo = await vfs.readFile('/code/demo.js');
+      if (!demo) {
+        try {
+          await vfs.writeFile('/code/demo.js', code, {
+            createdBy: 'system',
+            tags: ['code', 'javascript', 'demo'],
+          });
+          await loadCodeFiles(false);
+        } catch {
+          // Ignore seed failure (e.g. quota exceeded)
+        }
+      }
     }
   };
 
@@ -129,12 +136,26 @@ return items.map(m => m.name.toUpperCase());
     await loadCodeFiles();
   };
 
-  const handleNewFile = async () => {
-    const filename = prompt('Enter new script name (e.g. scraper.js, dashboard.html):');
-    if (!filename) return;
+  const handleDeleteCurrentFile = async () => {
+    if (!selectedFilePath) return;
+    await vfs.deleteFile(selectedFilePath, true);
+    const remaining = codeFiles.filter((f) => f.path !== selectedFilePath);
+    if (remaining.length > 0) {
+      await handleSelectFile(remaining[0].path);
+    } else {
+      setSelectedFilePath('/code/demo.js');
+      setCode('');
+    }
+    await loadCodeFiles();
+  };
 
-    let path = filename.startsWith('/') ? filename : `/code/${filename}`;
-    if (!path.startsWith('/code/')) path = `/code/${filename}`;
+  const handleNewFileSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = newFilename.trim().replace(/^\/+/, '');
+    if (!raw) return;
+
+    const cleanName = raw.startsWith('code/') ? raw.slice('code/'.length) : raw;
+    const path = `/code/${cleanName}`;
 
     const defaultContent = path.endsWith('.html')
       ? `<!DOCTYPE html>
@@ -152,13 +173,15 @@ return items.map(m => m.name.toUpperCase());
   </div>
 </body>
 </html>`
-      : `// New script: ${filename}\nconsole.log("Running ${filename}...");\n`;
+      : `// New script: ${cleanName}\nconsole.log("Running ${cleanName}...");\n`;
 
     await vfs.writeFile(path, defaultContent, {
       createdBy: 'user',
       tags: ['code'],
     });
 
+    setIsCreatingFile(false);
+    setNewFilename('');
     await loadCodeFiles();
     void handleSelectFile(path);
   };
@@ -187,7 +210,7 @@ return items.map(m => m.name.toUpperCase());
       const providerConfig: ProviderConfig = {
         id: preset.id,
         label: preset.label,
-        baseUrl: local.customBaseUrl || preset.baseUrl,
+        baseUrl: (pId === 'custom' && local.customBaseUrl ? local.customBaseUrl : preset.baseUrl).replace(/\/+$/, ''),
         apiKey,
       };
 
@@ -212,16 +235,17 @@ Guidelines:
         temperature: 0.2,
       });
 
-      let gen = res.choices[0]?.message?.content || '';
-      // Strip markdown code fences if present
+      let gen = (res.choices[0]?.message?.content || '').trim();
+      // Strip markdown code fences cleanly across LF/CRLF
       if (gen.startsWith('```')) {
-        gen = gen.replace(/^```[a-z]*\n/, '').replace(/\n```$/, '');
+        gen = gen.replace(/^```[\w-]*\r?\n?/, '').replace(/\r?\n?```\s*$/, '');
       }
 
       setCode(gen);
       setAiPrompt('');
+      setEditorError(null);
     } catch (err: unknown) {
-      alert(`AI Code Generation failed: ${err instanceof Error ? err.message : String(err)}`);
+      setEditorError(`AI Code Generation failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setIsAiGenerating(false);
     }
@@ -249,9 +273,9 @@ Guidelines:
   };
 
   return (
-    <div className="flex flex-col h-full bg-slate-900 text-slate-100 overflow-hidden text-xs">
+    <div className="flex flex-col h-full bg-transparent text-slate-100 overflow-hidden text-xs">
       {/* Top Header & Toolbar */}
-      <div className="p-2.5 border-b border-slate-800 bg-slate-950/70 flex items-center justify-between gap-2">
+      <div className="p-2.5 border-b border-white/[0.08] nim-glass-chrome flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <Code className="w-4 h-4 text-amber-400 shrink-0" />
           <span className="font-semibold text-slate-200">Coding Space</span>
@@ -270,11 +294,25 @@ Guidelines:
           </select>
 
           <button
-            onClick={() => void handleNewFile()}
+            onClick={() => setIsCreatingFile(true)}
             className="p-1 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded"
             title="Create New Script"
           >
             <Plus className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => void loadCodeFiles()}
+            className="p-1 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded"
+            title="Refresh Scripts"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => void handleDeleteCurrentFile()}
+            className="p-1 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded"
+            title="Delete Current Script"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
           </button>
         </div>
 
@@ -306,6 +344,28 @@ Guidelines:
           </button>
         </div>
       </div>
+
+      {editorError && (
+        <div className="px-3 py-1.5 bg-rose-950/70 border-b border-rose-800/60 text-rose-200 text-[11px] flex items-center justify-between">
+          <span>{editorError}</span>
+          <button type="button" onClick={() => setEditorError(null)} className="text-rose-400 hover:text-rose-200 ml-2">✕</button>
+        </div>
+      )}
+
+      {isCreatingFile && (
+        <form onSubmit={handleNewFileSubmit} className="p-2 border-b border-slate-800 bg-slate-900 flex items-center gap-1.5">
+          <input
+            type="text"
+            autoFocus
+            value={newFilename}
+            onChange={(e) => setNewFilename(e.target.value)}
+            placeholder="Script name (e.g. scraper.js, preview.html)"
+            className="flex-1 px-2.5 py-1 bg-slate-950 border border-slate-700 rounded text-slate-200 text-[11px] focus:outline-none focus:border-brand-500"
+          />
+          <button type="submit" className="px-2.5 py-1 bg-brand-600 hover:bg-brand-500 text-white rounded text-[11px] font-medium">Create</button>
+          <button type="button" onClick={() => setIsCreatingFile(false)} className="px-2 py-1 text-slate-400 hover:text-slate-200 text-[11px]">Cancel</button>
+        </form>
+      )}
 
       {/* AI Assistant Bar */}
       <form
@@ -438,7 +498,7 @@ Guidelines:
 
           {activeTab === 'preview' && (
             <iframe
-              srcDoc={code}
+              srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:;">${code}`}
               sandbox="allow-scripts"
               className="w-full h-full bg-white rounded border border-slate-700"
               title="Web Sandbox Preview"

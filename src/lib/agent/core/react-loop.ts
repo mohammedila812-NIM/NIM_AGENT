@@ -6,7 +6,7 @@
 
 import { chatCompletion, type ChatCompletionOptions } from '../../llm/client';
 import type { ChatMessage, ContentPart } from '../../llm/types';
-import { CHAT_SYSTEM_PROMPT, AGENT_SYSTEM_PROMPT, classifyIntent, formatToolResult, wrapUntrustedContent } from '../prompts';
+import { CHAT_SYSTEM_PROMPT, AGENT_SYSTEM_PROMPT, applyVoiceModePrompt, classifyIntent, formatToolResult, wrapUntrustedContent } from '../prompts';
 import { AGENT_TOOLS, validateToolCall } from '../tools';
 import { InjectionDetectedError } from '../quarantine';
 import { validateAction } from '../action-validator';
@@ -234,13 +234,27 @@ export class ReActLoopController {
       ? initialCheckpoint.transcript
       : await buildMemoryEnrichedTranscript(
           this.instruction,
-          isChatMode ? CHAT_SYSTEM_PROMPT : AGENT_SYSTEM_PROMPT,
+          applyVoiceModePrompt(isChatMode ? CHAT_SYSTEM_PROMPT : AGENT_SYSTEM_PROMPT, this.config.isVoiceInput),
           this.config.conversationHistory,
           this.config.providerConfig,
           this.config.model.id,
         );
 
     const actionLog = initialCheckpoint ? initialCheckpoint.actionLog : [];
+
+    // Populate initial scopeDomains from the active/pinned tab hostname
+    if (this.scopeDomains.length === 0) {
+      try {
+        const initTabId = await this.resolveTabId();
+        const initTab = await chrome.tabs.get(initTabId);
+        if (initTab?.url && /^https?:\/\//i.test(initTab.url)) {
+          const host = new URL(initTab.url).hostname.toLowerCase();
+          if (host) this.scopeDomains.push(host);
+        }
+      } catch {
+        // No resolvable web tab at task start
+      }
+    }
 
     if (!initialCheckpoint) {
       clearRecordedSensitiveEntries();
@@ -533,6 +547,8 @@ export class ReActLoopController {
         const allJobs = await specialistRegistry.listJobsForTask(this.taskId);
         const activeSpecialistJobs = allJobs.filter((j) => j.status === 'running' || j.status === 'pending');
         if (activeSpecialistJobs.length > 0 && currentStep < maxIters - 1) {
+          // Bounded backoff wait prevents spin-looping through all remaining LLM budget
+          await new Promise((r) => setTimeout(r, 1500));
           transcript.push({
             role: 'user',
             content: `[SYSTEM NOTICE: Specialist job(s) [${activeSpecialistJobs.map((j) => `${j.id} (${j.role})`).join(', ')}] are currently still running in the background. Please wait for their results or inspect them before delivering your final answer.]`,
@@ -561,9 +577,12 @@ export class ReActLoopController {
               .join('\n\n')
               .slice(0, 10000);
             try {
+              const summaryFocus = this.config.isVoiceInput
+                ? `Answer the spoken request "${this.instruction}" in 1 to 2 short plain-text sentences (under 40 words) suitable for fast read-aloud speech. No markdown, lists, code, or raw URLs.`
+                : `Provide a concise and direct answer to the user's request: "${this.instruction}" based on the actions taken and results above.`;
               cleaned = await summarizeContent(
                 combinedToolOutputs,
-                `Provide a concise and direct answer to the user's request: "${this.instruction}" based on the actions taken and results above.`,
+                summaryFocus,
                 this.config.providerConfig,
                 this.config.quarantineModelId ?? this.config.model.id,
               );
@@ -582,7 +601,8 @@ export class ReActLoopController {
       }
 
       // Process tool calls
-      for (const tc of toolCalls) {
+      for (let tcIdx = 0; tcIdx < toolCalls.length; tcIdx++) {
+        const tc = toolCalls[tcIdx];
         let rawArgs = {};
         try {
           rawArgs = JSON.parse(tc.function.arguments || '{}');
@@ -631,17 +651,26 @@ export class ReActLoopController {
 
         let sensitiveWriteApproved = false;
         // SG-02: Mandatory HITL with provenance for sensitive field entries
-        if (validTool.tool === 'type_text') {
+        if (validTool.tool === 'type_text' || (validTool.tool === 'act_on_element' && (validTool as any).action === 'type')) {
           const valueToType = (validTool as any).value ?? (validTool as any).text ?? '';
           const classification = classifyFieldString(targetStr, valueToType);
           if (classification.isSensitive) {
             const currentTabId = await this.resolveTabId().catch(() => undefined);
+            let currentDomain = this.scopeDomains[0] || '';
+            if (currentTabId !== undefined) {
+              try {
+                const ct = await chrome.tabs.get(currentTabId);
+                if (ct?.url && /^https?:\/\//i.test(ct.url)) {
+                  currentDomain = new URL(ct.url).hostname.toLowerCase();
+                }
+              } catch { /* fallback to scopeDomains[0] */ }
+            }
             const sensitiveRes = await validateSensitiveWrite(
               {
-                actionType: 'type_text',
+                actionType: validTool.tool,
                 target: targetStr,
                 value: valueToType,
-                domain: this.scopeDomains[0] || '',
+                domain: currentDomain,
                 userPrompts: this.getUserPrompts(),
                 skipHitl: false,
                 tabId: currentTabId,
@@ -673,12 +702,21 @@ export class ReActLoopController {
             const classification = classifyFieldString(field.target, field.value);
             if (classification.isSensitive) {
               const currentTabId = await this.resolveTabId().catch(() => undefined);
+              let currentDomain = this.scopeDomains[0] || '';
+              if (currentTabId !== undefined) {
+                try {
+                  const ct = await chrome.tabs.get(currentTabId);
+                  if (ct?.url && /^https?:\/\//i.test(ct.url)) {
+                    currentDomain = new URL(ct.url).hostname.toLowerCase();
+                  }
+                } catch { /* fallback to scopeDomains[0] */ }
+              }
               const sensitiveRes = await validateSensitiveWrite(
                 {
                   actionType: 'fill_form',
                   target: field.target,
                   value: field.value,
-                  domain: this.scopeDomains[0] || '',
+                  domain: currentDomain,
                   userPrompts: this.getUserPrompts(),
                   skipHitl: false,
                   tabId: currentTabId,
@@ -742,6 +780,15 @@ export class ReActLoopController {
             continue;
           }
           actionApproved = true;
+          // If the user explicitly approved navigating to a new domain, add it to scopeDomains
+          if (validTool.tool === 'navigate_to' && targetStr) {
+            try {
+              const approvedHost = new URL(targetStr).hostname.toLowerCase();
+              if (approvedHost && !this.scopeDomains.includes(approvedHost)) {
+                this.scopeDomains.push(approvedHost);
+              }
+            } catch { /* ignore invalid URL */ }
+          }
           this.callbacks.onStatusChange?.('running');
         }
 
@@ -792,7 +839,7 @@ export class ReActLoopController {
 
           toolResultStr = await this.toolDispatcher.execute(validTool, ctx);
           this.failedDomAttempts = 0;
-          actionLog.push({ action: { type: validTool.tool, ...rawArgs }, timestamp: Date.now() });
+          actionLog.push({ action: { tool: validTool.tool, type: validTool.tool, ...rawArgs }, timestamp: Date.now() });
           this.callbacks.onStep?.(currentStep, textContent, validTool, toolResultStr);
 
           if (isBrowserAction && this.config.triadMode && preActionHookResult.snapshotBefore) {
@@ -901,6 +948,16 @@ export class ReActLoopController {
         this.pruneOldDomSnapshots(transcript);
 
         if (validTool.tool === 'navigate_to' || validTool.tool === 'switch_tab') {
+          // Ensure every remaining parallel tool_call_id gets a tool response message
+          // so strict APIs (OpenAI, Gemini, Groq, Anthropic) never reject mismatched tool_call_ids.
+          for (let k = tcIdx + 1; k < toolCalls.length; k++) {
+            transcript.push(
+              formatToolResult(
+                toolCalls[k].id,
+                'DEFERRED: Navigation/tab switch completed; re-evaluate the new page state before executing further actions.',
+              ),
+            );
+          }
           break;
         }
       }

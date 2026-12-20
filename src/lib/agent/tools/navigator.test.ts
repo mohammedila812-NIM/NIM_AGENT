@@ -8,9 +8,11 @@ describe('Safe Navigator — URL Normalization & Protocol Security', () => {
     expect(normalizeNavigationUrl('subdomain.example.org/path?q=test#hash')).toBe('https://subdomain.example.org/path?q=test#hash');
   });
 
-  it('preserves valid http and https URLs untouched', () => {
+  it('preserves valid http and https URLs untouched and uses http:// for bare localhost', () => {
     expect(normalizeNavigationUrl('https://github.com/trending')).toBe('https://github.com/trending');
     expect(normalizeNavigationUrl('http://localhost:3000/dashboard')).toBe('http://localhost:3000/dashboard');
+    expect(normalizeNavigationUrl('localhost:3000/api')).toBe('http://localhost:3000/api');
+    expect(normalizeNavigationUrl('127.0.0.1:8080')).toBe('http://127.0.0.1:8080/');
   });
 
   it('blocks dangerous javascript: and data: schemes for prompt injection defense', () => {

@@ -4,6 +4,8 @@ import {
   wrapUntrustedContent,
   AGENT_SYSTEM_PROMPT,
   CHAT_SYSTEM_PROMPT,
+  VOICE_RESPONSE_INSTRUCTION,
+  applyVoiceModePrompt,
 } from './prompts';
 import {
   containsHighRiskInjectionPatterns,
@@ -36,6 +38,20 @@ describe('Prompt & Injection Defense Suite', () => {
       expect(classifyIntent('research quantum computing')).toBe('agent');
       expect(classifyIntent('write a python script for scraping')).toBe('agent');
       expect(classifyIntent('extract the table on this page')).toBe('agent');
+    });
+  });
+
+  describe('applyVoiceModePrompt', () => {
+    it('leaves the prompt unchanged for typed input', () => {
+      expect(applyVoiceModePrompt(CHAT_SYSTEM_PROMPT, false)).toBe(CHAT_SYSTEM_PROMPT);
+      expect(applyVoiceModePrompt(AGENT_SYSTEM_PROMPT)).toBe(AGENT_SYSTEM_PROMPT);
+    });
+
+    it('appends concise read-aloud instructions for audio commands', () => {
+      const voicePrompt = applyVoiceModePrompt(AGENT_SYSTEM_PROMPT, true);
+      expect(voicePrompt).toContain(VOICE_RESPONSE_INSTRUCTION);
+      expect(voicePrompt).toContain('1 to 2 brief sentences');
+      expect(voicePrompt).toContain('under 40 words');
     });
   });
 

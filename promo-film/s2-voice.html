@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NIM Agent — Voice & Neural TTS</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  .layout {
+    position: absolute;
+    inset: 120px 96px 100px;
+    display: grid;
+    grid-template-columns: 1.05fr 0.95fr;
+    gap: 56px;
+    align-items: center;
+    z-index: 10;
+  }
+  .left { display: flex; flex-direction: column; gap: 26px; }
+  .flow-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: nowrap;
+    margin-top: 8px;
+  }
+  .flow-step {
+    padding: 16px 22px;
+    border-radius: 18px;
+    font-size: 22px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .flow-arrow {
+    font-size: 28px;
+    color: var(--cyan-bright);
+    font-weight: 700;
+  }
+  .badge-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin-top: 6px;
+  }
+  .badge-card {
+    padding: 18px 22px;
+    border-radius: 18px;
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--ink-soft);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .wave-panel {
+    border-radius: 32px;
+    padding: 46px 42px;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    align-items: stretch;
+  }
+  .wave-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 18px;
+    color: var(--emerald-bright);
+  }
+  .bars {
+    height: 220px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 16px 8px;
+  }
+  .bar {
+    flex: 1;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #34d399 0%, #22d3ee 52%, #a78bfa 100%);
+    box-shadow: 0 0 22px rgba(34, 211, 238, 0.4);
+    height: 24px;
+  }
+  .reply-bubble {
+    border-radius: 22px;
+    padding: 22px 26px;
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    font-size: 24px;
+    line-height: 1.4;
+    color: #ecfdf5;
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="bg-grid"></div>
+  <div class="orb orb-cyan" id="orb1" style="width:640px;height:640px;right:120px;top:160px;"></div>
+  <div class="orb orb-emerald" id="orb2" style="width:520px;height:520px;left:120px;bottom:140px;"></div>
+  <div id="particles"></div>
+
+  <div class="chrome-top">
+    <div class="brand-mark"><img src="assets/logo.jpg" alt=""><span>NIM AGENT</span></div>
+    <div class="brand-ver">VOICE · NEURAL TTS</div>
+  </div>
+
+  <div class="layout">
+    <div class="left">
+      <div class="eyebrow" id="eye"><span class="eyebrow-bar"></span>Hands-Free Audio Mode</div>
+      <h2 class="headline grad-text" id="head">Speak naturally.<br>Hear instant answers.</h2>
+      <p class="subhead" id="sub">Audio commands automatically shorten final replies for fast read-aloud — no walls of text.</p>
+
+      <div class="flow-row" id="flow">
+        <div class="glass flow-step">1. Speak</div>
+        <div class="flow-arrow">→</div>
+        <div class="glass flow-step">2. Short Reply</div>
+        <div class="flow-arrow">→</div>
+        <div class="glass flow-step" style="border-color:rgba(52,211,153,.45);color:#6ee7b7;">3. Auto Read-Aloud</div>
+      </div>
+
+      <div class="badge-grid" id="badges">
+        <div class="glass badge-card"><span class="dot"></span>Groq Orpheus Free AI</div>
+        <div class="glass badge-card"><span class="dot dot-cyan"></span>OpenAI tts-1 Ready</div>
+        <div class="glass badge-card"><span class="dot dot-iris"></span>16 kHz Bandpass VAD</div>
+        <div class="glass badge-card"><span class="dot"></span>600 ms Pre-Roll Buffer</div>
+      </div>
+    </div>
+
+    <div class="glass wave-panel" id="panel">
+      <div class="glass-sheen" id="sheen"></div>
+      <div class="wave-header">
+        <span>● LISTENING · AUTO-DETECT</span>
+        <span id="timer">00:00</span>
+      </div>
+      <div class="bars" id="bars"></div>
+      <div class="reply-bubble" id="reply">
+        <div style="font-family:var(--font-mono);font-size:15px;color:#6ee7b7;margin-bottom:8px;letter-spacing:.1em;">SPOKEN REPLY · 14 WORDS</div>
+        “Done! I closed three idle tabs and switched you back to GitHub.”
+      </div>
+    </div>
+  </div>
+
+  <div class="shot-index">02 / 05</div>
+  <div class="film-progress-track"><div class="film-progress-fill" id="prog"></div></div>
+  <div class="vignette"></div>
+</div>
+
+<script type="module">
+import { seg, lerp, buildParticles, updateParticles, updateProgress, applyReveal, hash } from "./film-utils.js";
+
+const particles = buildParticles(document.getElementById("particles"), 22, 19);
+const barsEl = document.getElementById("bars");
+const bars = [];
+for (let i = 0; i < 24; i++) {
+  const b = document.createElement("div");
+  b.className = "bar";
+  barsEl.appendChild(b);
+  bars.push(b);
+}
+
+const eye = document.getElementById("eye");
+const head = document.getElementById("head");
+const sub = document.getElementById("sub");
+const flow = document.getElementById("flow");
+const badges = document.getElementById("badges");
+const panel = document.getElementById("panel");
+const sheen = document.getElementById("sheen");
+const reply = document.getElementById("reply");
+const timer = document.getElementById("timer");
+const prog = document.getElementById("prog");
+const orb1 = document.getElementById("orb1");
+const orb2 = document.getElementById("orb2");
+
+window.film = {
+  duration: 5.0,
+  ready: Promise.all([document.fonts.ready]),
+  frame(t) {
+    updateParticles(particles, t);
+    updateProgress(prog, 4.5, t, 24);
+
+    orb1.style.transform = `translate3d(${(Math.sin(t * 0.8) * 30).toFixed(1)}px, ${(Math.cos(t * 0.6) * -28).toFixed(1)}px, 0)`;
+    orb2.style.transform = `translate3d(${(Math.cos(t * 0.7) * 26).toFixed(1)}px, ${(Math.sin(t * 0.9) * 22).toFixed(1)}px, 0)`;
+
+    applyReveal(eye, seg(t, 0.05, 0.55), { yFrom: 18 });
+    applyReveal(head, seg(t, 0.18, 0.7), { yFrom: 42 });
+    applyReveal(sub, seg(t, 0.5, 0.65), { yFrom: 26 });
+    applyReveal(flow, seg(t, 0.85, 0.7), { yFrom: 26 });
+    applyReveal(badges, seg(t, 1.25, 0.7), { yFrom: 24 });
+    applyReveal(panel, seg(t, 0.3, 0.85), { yFrom: 40, scaleFrom: 0.94 });
+    applyReveal(reply, seg(t, 1.85, 0.75), { yFrom: 22 });
+
+    sheen.style.transform = `translate3d(${lerp(-60, 60, t / 5.0).toFixed(1)}%, 0, 0)`;
+    const sec = Math.floor(t);
+    timer.textContent = `00:0${Math.min(5, sec)}`;
+
+    // Deterministic expressive voice waveform driven purely by t
+    for (let i = 0; i < bars.length; i++) {
+      const center = 1 - Math.abs(i - 11.5) / 12.5;
+      const w1 = Math.sin(t * 7.2 + i * 0.55);
+      const w2 = Math.cos(t * 11.4 - i * 0.8 + hash(i) * 4);
+      const env = 0.25 + 0.75 * Math.sin(seg(t, 0.1, 4.9) * Math.PI);
+      const h = Math.max(18, (0.18 + center * 0.82) * (0.48 + 0.52 * (0.5 + 0.28 * w1 + 0.22 * w2)) * 195 * env);
+      bars[i].style.height = `${h.toFixed(1)}px`;
+    }
+  },
+};
+</script>
+</body>
+</html>

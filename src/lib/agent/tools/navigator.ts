@@ -9,7 +9,8 @@ export function normalizeNavigationUrl(rawUrl: string): string {
     throw new Error(`SECURITY_BLOCKED: Disallowed navigation scheme in "${trimmed}"`);
   }
   if (!/^https?:\/\//i.test(trimmed)) {
-    trimmed = `https://${trimmed}`;
+    const isLocalHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(trimmed);
+    trimmed = `${isLocalHost ? 'http' : 'https'}://${trimmed}`;
   }
   try {
     const parsed = new URL(trimmed);
@@ -23,7 +24,7 @@ export function normalizeNavigationUrl(rawUrl: string): string {
 }
 
 /** Navigate the active tab or open a new tab with automatic protocol resolution and settle verification. */
-export async function navigateTo(url: string, newTab = false): Promise<number> {
+export async function navigateTo(url: string, newTab = false, preferredTabId?: number): Promise<number> {
   const safeUrl = normalizeNavigationUrl(url);
   let targetTabId: number;
 
@@ -31,6 +32,9 @@ export async function navigateTo(url: string, newTab = false): Promise<number> {
     const tab = await chrome.tabs.create({ url: safeUrl, active: true });
     if (!tab.id) throw new Error('Failed to create new browser tab');
     targetTabId = tab.id;
+  } else if (preferredTabId) {
+    targetTabId = preferredTabId;
+    await chrome.tabs.update(targetTabId, { url: safeUrl });
   } else {
     const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!activeTab?.id) throw new Error('No active browser tab found');
@@ -59,6 +63,16 @@ export async function navigateTo(url: string, newTab = false): Promise<number> {
       }
     };
     chrome.tabs.onUpdated.addListener(listener);
+
+    // Avoid hanging if tab is already in complete state (e.g. fast hash/SPA or instant cache)
+    if (typeof chrome.tabs.get === 'function') {
+      chrome.tabs.get(targetTabId).then((t) => {
+        if (t?.status === 'complete' && t.url === safeUrl) {
+          clearTimeout(timer);
+          cleanup();
+        }
+      }).catch(() => {});
+    }
   });
 
   // Verify page settlement and hydration via Dual Settle Gate

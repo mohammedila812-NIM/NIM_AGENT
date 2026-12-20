@@ -4,6 +4,7 @@ import { findElement, clickElement, selectOptionElement, pressKeyOnElement } fro
 import { typeIntoElement } from '../lib/agent/tools/typer';
 import { scrollPage } from '../lib/agent/tools/scroller';
 import { renderHighlight } from '../lib/overlay/mount';
+import { recordElementEventToAction } from '../lib/agent/macro-recorder';
 
 // ── In-Page ESC Kill-Switch State & Logic (COR-03) ───────────────────────────
 
@@ -83,6 +84,41 @@ export default defineContentScript({
       if (msg.type === 'SET_AGENT_ACTIVE_STATE') {
         setAgentTaskActive(Boolean(msg.active), msg.taskId ?? null);
         sendResponse({ success: true, active: isAgentTaskActive });
+        return true;
+      }
+
+      if (msg.type === 'START_MACRO_RECORDING') {
+        if (!(window as unknown as { __nimMacroRecording?: boolean }).__nimMacroRecording) {
+          (window as unknown as { __nimMacroRecording?: boolean }).__nimMacroRecording = true;
+          const onClick = (ev: MouseEvent) => {
+            if (!(window as unknown as { __nimMacroRecording?: boolean }).__nimMacroRecording) return;
+            const action = recordElementEventToAction(ev.target as Element | null, 'click', window.location.href);
+            if (action) {
+              chrome.runtime.sendMessage({ type: 'RECORDED_MACRO_STEP', action }).catch(() => {});
+            }
+          };
+          const onChange = (ev: Event) => {
+            if (!(window as unknown as { __nimMacroRecording?: boolean }).__nimMacroRecording) return;
+            const action = recordElementEventToAction(ev.target as Element | null, 'change', window.location.href);
+            if (action) {
+              chrome.runtime.sendMessage({ type: 'RECORDED_MACRO_STEP', action }).catch(() => {});
+            }
+          };
+          (window as unknown as { __nimMacroCleanup?: () => void }).__nimMacroCleanup = () => {
+            window.removeEventListener('click', onClick, true);
+            window.removeEventListener('change', onChange, true);
+          };
+          window.addEventListener('click', onClick, true);
+          window.addEventListener('change', onChange, true);
+        }
+        sendResponse({ success: true, recording: true });
+        return true;
+      }
+
+      if (msg.type === 'STOP_MACRO_RECORDING') {
+        (window as unknown as { __nimMacroRecording?: boolean }).__nimMacroRecording = false;
+        (window as unknown as { __nimMacroCleanup?: () => void }).__nimMacroCleanup?.();
+        sendResponse({ success: true, recording: false });
         return true;
       }
 

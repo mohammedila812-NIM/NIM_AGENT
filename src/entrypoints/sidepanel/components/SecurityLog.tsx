@@ -109,7 +109,7 @@ export const SecurityLog: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-900 text-slate-100">
+    <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-transparent text-slate-100 nim-scroll-fade-top">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 text-sm font-semibold text-brand-400">
           <ShieldCheck className="w-4 h-4" />
@@ -127,7 +127,7 @@ export const SecurityLog: React.FC = () => {
       </div>
 
       {logs.length === 0 ? (
-        <div className="bg-slate-800/40 border border-slate-800 rounded-xl p-6 text-center space-y-2">
+        <div className="nim-glass-card rounded-2xl p-6 text-center space-y-2">
           <ShieldCheck className="w-8 h-8 text-brand-500 mx-auto" />
           <p className="text-sm font-medium text-slate-300">Clean Audit Log</p>
           <p className="text-xs text-slate-500 max-w-xs mx-auto">

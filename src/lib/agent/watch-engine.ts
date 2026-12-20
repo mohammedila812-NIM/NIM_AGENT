@@ -201,8 +201,9 @@ export async function executeWatchCheck(
 
     const fullAlertMessage = `${summary}${macroSummary}`.trim();
 
-    // 6. Fire browser notification if changed
+    // 6. Fire browser notification (and optional sound chime) if changed
     if (changed && watch.notificationOnMatch !== false) {
+      const soundEnabled = watch.soundOnMatch !== false;
       if (typeof chrome !== 'undefined' && chrome.notifications) {
         const notifId = `watch-alert-${watch.watchId}-${Date.now()}`;
         try {
@@ -213,8 +214,20 @@ export async function executeWatchCheck(
             message: fullAlertMessage || `Change detected on ${watch.name}`,
             priority: 2,
             requireInteraction: true,
+            silent: !soundEnabled,
           });
         } catch { /* notifications API error — silently ignore */ }
+      }
+
+      if (soundEnabled && typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+        try {
+          chrome.runtime.sendMessage({
+            type: 'PLAY_ALERT_SOUND',
+            source: 'watch',
+            watchId: watch.watchId,
+            title: watch.name,
+          }).catch(() => {});
+        } catch { /* no active listeners */ }
       }
 
       await appendSecurityEvent({

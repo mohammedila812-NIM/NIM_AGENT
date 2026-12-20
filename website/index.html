@@ -171,13 +171,26 @@
   <section class="section" id="showcase" aria-labelledby="showcaseHeading">
     <div class="container">
       <div class="showcase-grid">
-        <!-- Image -->
+        <!-- Promo Video & Side Panel Showcase -->
         <div class="reveal-ready" style="transition-delay:.1s;">
-          <div class="showcase-img-wrap nim-float" style="animation-delay:.8s;">
-            <img src="assets/image_1787633885237.png" alt="NIM AGENT browser side panel" loading="lazy" />
-            <div style="position:absolute;bottom:16px;left:16px;background:rgba(8,17,28,.9);border:1px solid rgba(98,135,126,.35);border-radius:6px;padding:8px 14px;display:flex;align-items:center;gap:10px;backdrop-filter:blur(8px);">
-              <span style="width:7px;height:7px;border-radius:50%;background:var(--accent-coral);" class="nim-pulse" aria-hidden="true"></span>
-              <span style="font-family:var(--font-terminal);font-size:9px;text-transform:uppercase;letter-spacing:.13em;color:#7e9ea0;">Side Panel · Alt+Shift+N</span>
+          <div class="showcase-img-wrap" style="background:#060a14;border:1px solid rgba(16,185,129,.28);border-radius:14px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.45);">
+            <video
+              controls
+              playsinline
+              preload="metadata"
+              poster="assets/nim-agent-promo-poster.png"
+              aria-label="NIM Agent v1.6.0 launch video"
+              style="width:100%;display:block;aspect-ratio:16/9;background:#060a14;"
+            >
+              <source src="assets/nim-agent-promo.mp4" type="video/mp4" />
+              Your browser does not support embedded video. <a href="assets/nim-agent-promo.mp4" style="color:#10b981;">Download the MP4</a>.
+            </video>
+            <div style="padding:10px 14px;background:rgba(8,17,28,.95);border-top:1px solid rgba(98,135,126,.25);display:flex;align-items:center;justify-content:space-between;gap:10px;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="width:7px;height:7px;border-radius:50%;background:#10b981;" class="nim-pulse" aria-hidden="true"></span>
+                <span style="font-family:var(--font-terminal);font-size:9px;text-transform:uppercase;letter-spacing:.13em;color:#a8c8c1;">NIM Agent v1.6.0 · Feature Launch Film (1080p)</span>
+              </div>
+              <a href="assets/nim-agent-promo.mp4" download style="font-family:var(--font-terminal);font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:#10b981;text-decoration:none;">Download MP4</a>
             </div>
           </div>
         </div>
@@ -195,11 +208,20 @@
           <div style="display:flex;flex-direction:column;gap:14px;">
             <div style="display:flex;align-items:flex-start;gap:14px;">
               <div style="width:36px;height:36px;border-radius:4px;background:#e9f1ee;border:1px solid #c0d4cd;display:grid;place-items:center;flex-shrink:0;">
+                <i data-lucide="mic" style="width:16px;height:16px;color:var(--accent-teal);"></i>
+              </div>
+              <div>
+                <div style="font-family:var(--font-terminal);font-weight:400;font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:3px;">Hands-Free Voice &amp; Free Neural TTS</div>
+                <div style="font-family:var(--font-terminal);font-size:11px;color:var(--text-muted);line-height:1.7;">16 kHz bandpass VAD with 600ms pre-roll, concise spoken replies, auto read-aloud, and Groq Orpheus / OpenAI neural voice playback alongside any text model.</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:flex-start;gap:14px;">
+              <div style="width:36px;height:36px;border-radius:4px;background:#e9f1ee;border:1px solid #c0d4cd;display:grid;place-items:center;flex-shrink:0;">
                 <i data-lucide="globe" style="width:16px;height:16px;color:var(--accent-teal);"></i>
               </div>
               <div>
-                <div style="font-family:var(--font-terminal);font-weight:400;font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:3px;">Interactive DOM Grounding</div>
-                <div style="font-family:var(--font-terminal);font-size:11px;color:var(--text-muted);line-height:1.7;">Numerical element indexing, semantic accessibility tree simplification, and high-accuracy form element targeting.</div>
+                <div style="font-family:var(--font-terminal);font-weight:400;font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:3px;">Liquid Glass UI &amp; Dynamic Island</div>
+                <div style="font-family:var(--font-terminal);font-size:11px;color:var(--text-muted);line-height:1.7;">Four live frosted-glass themes, floating 5+More dock, Closed Shadow DOM floating progress capsule, Omnibox <code>nim</code>, and 0-token macro recording.</div>
               </div>
             </div>
             <div style="display:flex;align-items:flex-start;gap:14px;">

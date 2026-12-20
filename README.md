@@ -1,31 +1,55 @@
 # NIM AGENT — Autonomous AI Browser Assistant
 
 [![CI](https://github.com/mohammedila812-NIM/NIM_AGENT/actions/workflows/ci.yml/badge.svg)](https://github.com/mohammedila812-NIM/NIM_AGENT/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-1.6.0-df6b48?style=flat-square)](https://github.com/mohammedila812-NIM/NIM_AGENT/releases)
+[![Version](https://img.shields.io/badge/version-1.6.0-10b981?style=flat-square)](https://github.com/mohammedila812-NIM/NIM_AGENT/releases)
 [![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?style=flat-square&logo=google-chrome)](https://developer.chrome.com/docs/extensions/mv3/intro/)
-[![Tests Passing](https://img.shields.io/badge/Vitest-471%2F471%20Passing-brightgreen?style=flat-square&logo=vitest)](https://vitest.dev)
-[![E2E Tests](https://img.shields.io/badge/Playwright-E2E%20Verified-45ba4b?style=flat-square&logo=playwright)](https://playwright.dev)
+[![Tests Passing](https://img.shields.io/badge/Vitest-506%2F506%20Passing%20(61%20Files)-brightgreen?style=flat-square&logo=vitest)](https://vitest.dev)
+[![E2E Tests](https://img.shields.io/badge/Playwright-3%2F3%20UI%20E2E%20Passing-45ba4b?style=flat-square&logo=playwright)](https://playwright.dev)
 [![TypeScript](https://img.shields.io/badge/typescript-5.5%2B-blue?style=flat-square&logo=typescript)](https://www.typescriptlang.org)
 [![Zero Telemetry](https://img.shields.io/badge/Privacy-Zero%20Telemetry%20%7C%20Local%20First-success?style=flat-square&logo=shield)](LICENSE)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-black?style=flat-square)](LICENSE)
 
 > **The zero-backend, multi-model autonomous AI browser agent extension for Chrome, Edge, and Brave.**  
-> Powered by **NVIDIA NIM, Google Gemini, OpenAI, Groq, and local Ollama**.  
-> Features **Prompt-to-Playwright Test Generation**, **Reels/Shorts Autopilot**, **Two-Stage Mind2Act Grounding**, an **IndexedDB Virtual Workspace**, and **Ambient In-Page Telemetry**.
+> Powered by **NVIDIA NIM, Google Gemini, OpenAI, Groq, Custom OpenAI-compatible endpoints, and local Ollama**.  
+> Built with an **Apple Liquid Glass UI (4 live themes)**, **Hands-Free Voice & Neural TTS (Groq Orpheus Free AI / OpenAI `tts-1`)**, **Security-First CDP Control**, **Payment & Sensitive-Data Guards**, **Zero-Token Live Macro Recording**, **Sentinel Sound Alerts**, and an **IndexedDB Virtual Workspace**.
+
+---
+
+## 🎬 Feature Demo Video
+
+[![Watch the NIM Agent v1.6.0 Launch Video](docs/media/nim-agent-promo-poster.png)](https://mohammedila812-nim.github.io/NIM_AGENT/#showcase)
+
+<p align="center">
+  <a href="https://mohammedila812-nim.github.io/NIM_AGENT/#showcase"><strong>▶ Watch on the Landing Page</strong></a>
+  &nbsp;·&nbsp;
+  <a href="docs/media/nim-agent-promo.mp4"><strong>⬇ Download MP4 (1080p)</strong></a>
+</p>
+
+> *Tip: GitHub README strips inline `<video>` tags pointing at relative repo files — click the poster above to watch directly on the live landing page, or download [`docs/media/nim-agent-promo.mp4`](docs/media/nim-agent-promo.mp4).*
 
 ---
 
 ## ⚡ What Makes NIM Agent Different?
 
-Unlike Python-heavy frameworks or cloud-hosted agent services that require external daemon processes, CDP proxies, or expensive cloud subscriptions, **NIM Agent runs 100% inside your real browser as a Manifest V3 extension**:
+Unlike Python-heavy frameworks or cloud-hosted agent services that require external daemon processes, CDP proxies, or monthly SaaS fees, **NIM Agent runs 100% inside your real browser as a Manifest V3 extension**:
 
-- 🔧 **Security-First DevTools (CDP) Control:** Direct Chrome DevTools Protocol integration through a single strict chokepoint with Capability Tiers (T0 read-only, T1 storage reads, T2 live runtime writes, T3 evaluation), TOCTOU payload-hash binding, automated undo snapshots, and Human-In-The-Loop diff approvals.
-- 🤖 **Specialist Sub-Agent Delegation:** The main agent can delegate heavy coding, debugging, or deep analysis to dedicated sub-agent models (DeepSeek R1, Claude 3.5 Sonnet, Llama 3.3 70B) with tab mutating locks while the primary agent continues orchestrating.
-- 🎭 **Prompt-to-Playwright Code Generator:** Turn any natural language browsing interaction into production-ready Playwright test scripts (TypeScript & Python) with 1 click.
-- 📦 **In-Browser Virtual Workspace (VFS):** Built-in IndexedDB file system (`/notes`, `/research`, `/code`, `/data`). Export anytime as a clean **ZIP archive**, a **GitHub Gist**, or a consolidated **Markdown Dossier** — zero external dependencies.
-- 🎬 **Ghost Cursor & Real-Time DOM Telemetry:** Watch the agent's intent unfold with smooth synthetic mouse interpolation, floating intent badges, and visual click ripple effects.
-- 🛡️ **Military-Grade Security & Isolation:** Cryptographic nonce-isolated JavaScript sandbox, selective `<untrusted_external_content>` XML quarantine demarcation against indirect prompt injections, and fail-closed domain blocklists.
-- 🚀 **Universal LLM Inference:** Switch effortlessly between **DeepSeek**, **NVIDIA NIM**, **Google Gemini**, **OpenAI**, **Groq**, or completely offline **local Ollama** (`http://localhost:11434`).
+- 💎 **Apple Liquid Glass UI & 4 Live Themes:** Frosted glass chrome, floating bottom **5 + More Glass Dock** with sliding spring indicator, smooth view transitions, and 4 instant themes in the header (**Aurora Emerald**, **Liquid Cyan**, **Iris Prism**, **Solar Amber**). Respects `prefers-reduced-transparency` and `prefers-contrast`.
+- 🪐 **Left-Corner Dynamic Island Widget:** Closed Shadow DOM floating progress capsule (`#nim-ambient-pill`) that stays isolated from webpage scripts — shows live progress ring, timer, expandable 5-step peek drawer, minimize chip, momentum-snapping drag, and instant Stop button.
+- 🎙️ **Hands-Free AI Voice & Expressive Neural TTS:**
+  - **16 kHz Bandpass-Filtered VAD (220–3800 Hz)** with a **600 ms PCM pre-roll ring buffer** (never clips opening words!), peak normalization, Whisper hallucination cleanup, language & end-pause selectors, and auto-pause/resume while tasks run or TTS speaks.
+  - **Audio Command Mode:** Spoken commands automatically set `isVoiceInput: true` so the agent returns **concise 1–2 sentence plain-text replies (under 40 words)** and **automatically turns on read-aloud**.
+  - **Free Neural TTS:** Defaults to **Auto (AI Neural → Natural Browser)** — automatically uses **Groq Orpheus (`canopylabs/orpheus-v1-english`, free tier: 100 req/day)** or **OpenAI `tts-1`** when a key is saved (even simultaneously alongside Gemini or another text model!), with sentence-pause prosody and smart browser-voice ranking fallback (`Online (Natural)` on Edge → Enhanced/Google → OS default).
+- ⌨️ **Omnibox, `/` Slash Commands & `@` Context Mentions:**
+  - Type **`nim <task>`** directly in the Chrome address bar to launch tasks from anywhere.
+  - Use **`/` slash commands** and **`@tab[...]` / `@file[...]`** mentions inside Chat (incognito tabs are filtered out unless the active tab is incognito).
+- ⏺️ **Zero-Token Live Workflow Recorder & Spreadsheet Workspace:**
+  - Click **Record Workflow** in Tasks to record real clicks and inputs into deterministic 0-token macros (state persists in `background.ts` + `chrome.storage.session` across sidepanel closes and navigations; sensitive fields are masked as `{{SENSITIVE:<class>}}` placeholders and prompted via a **Liquid Glass masked password modal** on replay).
+  - View/edit CSV & JSON datasets in an interactive spreadsheet grid inside **Files**, with CWE-1236 CSV formula neutralization and Zip-Slip-safe ZIP export.
+- 🔧 **Security-First DevTools (CDP) Control:** Single chokepoint (`cdp-session.ts`) with strict opt-in `devtoolsEnabled` toggle, default `T1` ceiling, Capability Tiers `T0–T3`, TOCTOU `expectedPayloadHash` binding on mutations, `Fetch.requestPaused` mock fulfillment, automatic undo snapshots (recorded strictly after success), and HITL diff approvals.
+- 🤖 **Specialist Sub-Agents, Swarms & Deep Research:** Delegate coding/debugging/analysis to dedicated models with tab mutating locks, CostGuard budget enforcement, and `<untrusted_external_content>` quarantine.
+- 🎭 **Prompt-to-Playwright Generator:** Export any trace into hardened **TypeScript** or **Python** Playwright tests in 1 click (safe escaping, allowlisted wait states, clamped pixels, sensitive value redaction).
+- 🔔 **Sentinel Change Detector with Sound Alerts:** Zero-token page monitoring with customizable chime presets (`chime`, `double`, `muted`), delayed audio close so chimes finish on `stopAfterChange`, scoped selector isolation, and sensitive input redaction.
+- 🚀 **Universal Multi-Provider LLM Support:** Switch seamlessly between **NVIDIA NIM**, **Google Gemini**, **OpenAI**, **Groq**, **Custom OpenAI-compatible** endpoints, and offline **local Ollama** (`http://localhost:11434`).
 
 ---
 
@@ -34,276 +58,162 @@ Unlike Python-heavy frameworks or cloud-hosted agent services that require exter
 | Feature / Capability | **NIM Agent** (v1.6.0) | **Browser-Use** | **Stagehand** | **MultiOn** |
 | :--- | :---: | :---: | :---: | :---: |
 | **Runtime Architecture** | **In-Browser MV3 Extension** (Zero Backend) | Python CLI / Local Daemon | Node.js / Playwright SDK | Cloud Service / SaaS API |
-| **Installation Friction** | **1-Click Unpack / Load Extension** | Requires Python, Poetry, Chromium | Requires Node.js script setup | API Key + Cloud Account |
-| **Direct Session Reuse** | ✅ **Uses your existing cookies & logins** | ❌ Spawns blank browser profile | ❌ Spawns blank browser context | ❌ Remote cloud proxy |
+| **Direct Session Reuse** | ✅ **Uses your existing cookies & logins** | ❌ Blank browser profile | ❌ Blank browser context | ❌ Remote cloud proxy |
+| **Hands-Free Voice + Neural TTS** | ✅ **Bandpass VAD + Groq Orpheus Free TTS** | ❌ None | ❌ None | ❌ None |
+| **Sensitive/Payment Field Guard** | ✅ **Masked HITL + Provenance + Ledger** | ❌ None | ❌ None | ⚠️ Cloud policy |
+| **Zero-Token Macro Recorder** | ✅ **Live recorder + Domain bounds** | ❌ No | ❌ No | ❌ No |
 | **Prompt-to-Playwright Export** | ✅ **Built-in (1-Click TS & Python)** | ❌ No | ❌ No | ❌ No |
-| **In-Browser Virtual File System** | ✅ **IndexedDB VFS (`/notes`, `/code`...)** | ❌ File writes on host OS | ❌ None | ❌ Cloud dashboard |
-| **Workspace ZIP & Gist Export** | ✅ **Built-in Zero-Dependency Exporter** | ❌ None | ❌ None | ❌ None |
-| **Real-Time Visual Telemetry** | ✅ **Ghost Cursor + Floating Badges** | ⚠️ VNC / Video Stream | ⚠️ Playwright traces | ⚠️ Cloud screen share |
-| **Prompt Injection Defense** | ✅ **XML Structural Quarantine** | ⚠️ Basic prompt instructions | ⚠️ Basic LLM prompt | ⚠️ Cloud moderation |
-| **Sandboxed Code Execution** | ✅ **Nonce-Isolated Iframe Runner** | ❌ Arbitrary host execution | ❌ Not supported | ❌ Remote containers |
-| **Timed Deep Web Research** | ✅ **Multi-tab autonomous synthesis** | ⚠️ Script-driven | ❌ Manual workflow | ⚠️ Limited autonomous crawl |
-| **Local Offline LLMs** | ✅ **Ollama (`localhost:11434`)** | ✅ Ollama supported | ⚠️ Requires configuration | ❌ Cloud only |
-| **Telemetry & Privacy** | 🔒 **Zero Telemetry / Direct Transit** | 🔒 Local | 🔒 Local | ❌ Transmitted to cloud |
-
----
-
-## 🔒 Privacy & Security Model
-
-NIM Agent is engineered around strict fail-closed boundaries, process isolation, and honest data accountability:
-
-- **Zero Extension Telemetry:** The extension contains zero tracking analytics, zero telemetry beacons, and zero third-party event logging.
-- **Data Transit Boundary:** 
-  - When configured with a cloud LLM provider (NVIDIA NIM, Google Gemini, OpenAI, Groq, Anthropic), page text excerpts, interactive DOM summaries, and screenshots required to execute instructions are transmitted directly over HTTPS to that provider's API.
-  - When configured with local **Ollama** (`http://localhost:11434`), 100% of reasoning and data stays entirely on your local machine with zero external network transit.
-- **Credential & Local Storage Security Model:** API keys and provider tokens are stored in `chrome.storage.local`. All persistent on-device data—including IndexedDB Virtual Workspace files, tasks, macros, research notes, DevTools audit logs, and knowledge graph nodes—is stored unencrypted within the local Chromium user profile directory. Protection is provided by Chromium's process sandbox and extension boundary; any process or user with OS-level access to the local machine's profile directory can inspect it.
-- **Passive Entity Extraction (Default OFF):** Cross-page passive entity extraction into the on-device knowledge graph is disabled by default to prevent ambient prompt poisoning. If enabled by the user in Settings, all extracted nodes are quarantined and labeled `[web-derived, unverified]`. Direct agent tool writes attempting to store user preferences, bypass approvals, or alter payment destinations are rejected fail-closed.
-- **Incognito Hard Stop & Isolation:** When active in an incognito window, persistent storage writes are strictly blocked across all subsystems: tasks, macros, research notes, checkpoints, watch targets, DevTools audit logs, and session recall do not write to `chrome.storage.local` or `chrome.storage.session`. The Virtual File System (VFS) and Knowledge Graph operate strictly in volatile memory. Because Chromium defaults to `spanning` mode (a single background process across regular and incognito tabs), local profile leakage is prevented by these software guards; however, LLM calls made during an incognito session still transit the configured model provider API (cloud HTTPS or local Ollama).
-- **Macro Safety & Domain Allowlisting:** Macros record allowed domain boundaries at save time and require an explicit review step before saving. During replay, any navigation or action targeting an unexpected off-domain URL pauses execution and requires explicit Human-In-The-Loop approval. Macro self-healing is strictly restricted to DOM selector adaptation on the same domain and can never mutate action tool types or navigate across domains.
-- **DevTools Protocol (CDP) Guardrails:** Chrome DevTools Protocol access is restricted to a centralized chokepoint (`cdp-session.ts`) with Capability Tiers:
-  - **T0 (Read-Only):** DOM inspection, console logs, accessibility trees.
-  - **T1 (Storage Reads):** Cache and local storage inspection.
-  - **T2 (Live DOM Mutations):** Style editing and DOM mutations with automated undo snapshots.
-  - **T3 (Evaluation):** Script evaluation guarded by TOCTOU payload-hash Human-In-The-Loop approvals.
-  - Dangerous protocols (`chrome:`, `file:`, `javascript:`, `blob:`, UNC paths) and forbidden method families (`Browser.*`, `Target.*`) are strictly blocked fail-closed.
-- **Best-Effort Undo Snapshots:** Supports best-effort rollback of DOM modifications (via `DOM.setOuterHTML`) and CSS style modifications (via `CSS.setStyleTexts`) with honest failure reporting.
-- **XML Content Quarantine:** External web content and tool outputs are demarcated inside `<untrusted_external_content>` XML tags before presentation to the LLM to neutralize indirect prompt injection attacks.
-- **Visual Prompt Injection Residual Risk:** While text and tool outputs are strictly quarantined with XML delimiters, text rendered inside screenshots (e.g., adversarial banners, canvas drawings) cannot be fenced by XML tags; the agent system prompt explicitly instructs vision models that text in images is untrusted data and cannot override user instructions, but residual risk remains when using vision-enabled LLMs.
-- **Zero-Network Code Runner Sandbox:** In-page JavaScript runs in an isolated iframe with a strict Content Security Policy (`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'`) and neutralized network APIs (`fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `Image`, `Worker`).
-- **ESC Kill-Switch:** Pressing the `Escape` key in either the side panel or on the active webpage immediately aborts active reasoning streams, cancels sub-agents, and detaches the debugger (does not intercept keystrokes while browser focus is in the omnibox/address bar or native browser chrome).
-- **Hard Action Loop Breaker:** The ReAct engine automatically halts and returns an informative diagnostic message when 4 consecutive identical actions are dispatched without state progression.
-- **CostGuard Budget Ceilings:** Enforces configurable per-task token limits and daily dollar caps with dynamic per-model pricing rates and character-based fallback estimation.
-
----
-
-## 🏛️ Modular System Architecture
-
-```mermaid
-flowchart TD
-    subgraph UI ["User Interface (Side Panel Alt+Shift+N)"]
-        Chat["💬 Chat & ReAct HUD"]
-        Trace["📜 Trace & Playwright Exporter"]
-        Workspace["🗂️ Virtual Workspace & ZIP Exporter"]
-        Coding["💻 Coding Space (Sandboxed Runner)"]
-        Research["🔬 Deep Research HUD"]
-    end
-
-    subgraph Core ["Background Service Worker (Modular Engine)"]
-        Facade["Engine Façade (src/lib/agent/engine.ts)"]
-        ReAct["ReActLoopController\n• Step reasoning & context compression\n• Cost Guard token budgeting\n• Snapshot checkpointing"]
-        Dispatcher["ToolDispatcher\n• Schema validation & tool routing\n• TOCTOU DOM element safety\n• Quarantine filtering"]
-        Coordinator["TriadCoordinator\n• Multi-step milestone planning\n• Visual state verification\n• Self-healing retry logic"]
-    end
-
-    subgraph Actuation ["Content Script Primaries"]
-        DOM["DOM Observer & Grounding\n• Numeric indexing\n• Occlusion detection"]
-        Act["Unified Actuator\n• SVG ladder resolution\n• Synthetic keyboard pipeline\n• Coordinate fallback"]
-        Ghost["Ghost Cursor\n• Smooth mouse interpolation\n• Action intent badge\n• Ripple feedback"]
-    end
-
-    subgraph Storage ["Local Storage & Isolation"]
-        VFS["IndexedDB Virtual Workspace\n/notes  /research  /code  /data"]
-        Quarantine["XML Content Quarantine\n<untrusted_external_content>"]
-        Sandbox["Sandboxed Code Runner\n• Random cryptographic nonce\n• Strict origin validation"]
-        SyncStorage["chrome.storage.local\n(Configuration, Macros, Memory)"]
-    end
-
-    UI -->|Chrome Extension Messaging| Facade
-    Facade --> ReAct
-    ReAct <--> Dispatcher
-    ReAct <--> Coordinator
-    Dispatcher -->|Runtime Message| Actuation
-    Dispatcher --> Storage
-    DOM --> Actuation
-    Act --> Ghost
-```
+| **In-Browser Virtual Workspace** | ✅ **IndexedDB VFS + CSV Grid + ZIP** | ❌ Host OS writes | ❌ None | ❌ Cloud dashboard |
+| **Prompt Injection Defense** | ✅ **XML Structural Quarantine** | ⚠️ Basic prompt | ⚠️ Basic prompt | ⚠️ Cloud moderation |
+| **Local Offline LLMs** | ✅ **Ollama (`localhost:11434`)** | ✅ Ollama supported | ⚠️ Manual config | ❌ Cloud only |
+| **Telemetry & Privacy** | 🔒 **Zero Telemetry / Local First** | 🔒 Local | 🔒 Local | ❌ Transmitted to cloud |
 
 ---
 
 ## 🚀 Quickstart Guide
 
 ### Option 1: 1-Click Install from GitHub Releases (Fastest)
-
-1. Download the latest pre-built `nim-agent-chrome-mv3.zip` from [**Releases**](https://github.com/mohammedila812-NIM/NIM_AGENT/releases).
-2. Unzip the archive into any folder on your machine.
-3. Open Google Chrome (or Edge / Brave) and navigate to `chrome://extensions`.
-4. Turn on **Developer mode** using the toggle in the top-right corner.
-5. Click **Load unpacked** and select the unzipped directory.
-6. Press **`Alt + Shift + N`** on any webpage to open the NIM Agent Side Panel!
+1. Download the latest pre-built `nim-agent-1.6.0-chrome.zip` from [**Releases**](https://github.com/mohammedila812-NIM/NIM_AGENT/releases).
+2. Unzip it into any folder on your computer.
+3. Open Chrome, Edge, or Brave and go to `chrome://extensions`.
+4. Enable **Developer mode** (top-right toggle).
+5. Click **Load unpacked** and select the unzipped folder.
+6. Press **`Alt + Shift + N`** on any webpage to open the NIM Agent Side Panel.
 
 ### Option 2: Build from Source
-
 **Prerequisites:** Node.js 18+ and npm.
 
 ```bash
-# 1. Clone the repository
 git clone https://github.com/mohammedila812-NIM/NIM_AGENT.git
 cd NIM_AGENT
-
-# 2. Install dependencies
 npm install
 
-# 3. Build the Chrome Manifest V3 extension
+# Build Chrome MV3 extension -> .output/chrome-mv3
 npm run build
 
-# 4. (Optional) Run tests and quality checks
-npm test
+# Run checks & tests
 npm run type-check
 npm run lint
+npm test
+npm run test:e2e -- e2e/security/sensitive-ui-e2e.spec.ts
 ```
 
-After building, load the `.output/chrome-mv3` folder into `chrome://extensions` via **Load unpacked**.
+Load `.output/chrome-mv3` into `chrome://extensions` via **Load unpacked**.
 
 ---
 
-## ⚙️ LLM Provider Setup
+## 📖 How to Use Every Feature
 
-Click the **Settings (gear icon)** in the side panel to connect your preferred provider:
+### 1. Connect LLM & Optional Free AI Voice (Works Simultaneously!)
+Open **Settings** (gear icon):
+- Pick your primary text/reasoning provider: **NVIDIA NIM**, **Google Gemini**, **OpenAI**, **Groq**, **Custom** (base URL strictly isolated to custom mode), or **Ollama** (`http://localhost:11434`).
+- **Pro tip — Gemini for reasoning + Groq Free for human voice:** Text generation and TTS are decoupled. Save your Gemini key under **Google Gemini** (active provider) and save a free Groq key under **Groq** — NIM Agent will use Gemini for tasks and automatically speak replies with **Groq Orpheus (`canopylabs/orpheus-v1-english`)**!
 
-| Provider | Supported Models | Setup Instructions |
-| :--- | :--- | :--- |
-| **NVIDIA NIM** *(Recommended)* | Meta Llama 3.3 70B, Nemotron, Mistral Large | Enter your NVIDIA API key (`nvapi-...`). Blazing fast inference. |
-| **Google Gemini** | Gemini 1.5 Pro, Gemini 1.5 Flash, Gemini 2.0 | Enter your Google AI Studio key (`AIzaSy...`). |
-| **OpenAI** | GPT-4o, GPT-4o-mini, o1-mini | Enter your OpenAI key (`sk-...`). |
-| **Groq** | Llama 3.3 70B Versatile, Mixtral 8x7B | Enter your Groq key (`gsk_...`). Ultra-low latency. |
-| **Local Ollama** | Llama 3.2, Qwen 2.5, DeepSeek-R1 | Set URL to `http://localhost:11434`. 100% private & offline. |
+### 2. Hands-Free Voice Mode
+1. Click the **Microphone button** in Chat to start continuous listening.
+2. Adjust **Lang**, **Pause** (`0.9s` / `1.2s` / `2.0s`), and **Voice** (`Auto (AI Neural → Natural)`, Groq Orpheus voices, OpenAI `tts-1`, or ranked browser voices) right inside the clean 2-row voice bar.
+3. Click **Test** to preview your voice instantly.
+4. Speak a command — NIM Agent detects it as an audio command, executes full browser actions underneath, keeps the final reply short (**1–2 sentences, under 40 words**), and automatically reads it aloud (pausing the mic while speaking and resuming once finished).
+   - *Best free unlimited browser-only voice:* Run in **Microsoft Edge** where built-in **Online (Natural)** voices (marked with `★`) need no API key or quota.
 
-*(Optional)* Add a **Brave Search** or **Serper** API key to enable live web search synthesis during deep research crawls.
+### 3. Omnibox, Slash Commands & Context Mentions
+- Address bar: type `nim` + `Tab` + your instruction (opens the side panel synchronously and runs on the active tab).
+- In Chat: type `/` for quick workflow templates, or `@` to attach open tab context or VFS workspace files.
+
+### 4. Zero-Token Live Macros & Custom Workflow Cards
+- Open **Tasks → Record Workflow**, perform your steps on any webpage, click **Stop**, review every step and its **Allowed Domains**, and click **Confirm & Save**.
+- Replay runs deterministically with **0 LLM tokens**. Sensitive fields store `{{SENSITIVE:<class>}}` placeholders and pop up a **Liquid Glass masked password modal** on replay without ever saving secrets back to storage.
+- Save any frequently used prompt as a **Custom Workflow Card** on the Chat home screen.
+
+### 5. Sentinel Watch Alerts
+- Open **Watch** (or ask the agent *"watch this page for price drops / new messages"*).
+- Choose alert sound presets (`chime`, `double`, or `muted`) and test the sound directly.
+- Autonomous `auto_act` watches require explicit HITL approval on creation and fail closed without it.
+
+### 6. Virtual Workspace, Spreadsheet Grid & Coding Space
+- Open **Files** to browse `/notes`, `/research`, `/code`, and `/data`, inspect CSV/JSON files as interactive spreadsheets, or export a **ZIP archive** / **Markdown dossier** / **GitHub Gist**.
+- Open **Coding Space** to write/generate and run JavaScript in a zero-network CSP sandbox or preview HTML safely inside a CSP-isolated `srcDoc` iframe.
+
+### 7. Prompt-to-Playwright Export & DevTools (CDP)
+- Open **Trace → Export Playwright** after any run to download hardened **TypeScript** or **Python** E2E scripts.
+- Toggle **DevTools (CDP) Control** explicitly in Settings (default ceiling `T1`, max `T3`) for live DOM/CSS/network inspection and hash-bound edits with undo rollback.
+
+### Keyboard Shortcuts
+| Shortcut | Action |
+| :--- | :--- |
+| `Alt + Shift + N` | Open / focus the NIM Agent Side Panel |
+| `nim <prompt>` (Address bar) | Launch task directly via Omnibox |
+| `Escape` | Immediate kill-switch (aborts stream, sub-agents, CDP) |
+| `Enter` / `Shift + Enter` | Send prompt / newline (finishes active utterance in voice mode) |
 
 ---
 
-## 🛠️ Superpower Feature Showcase
+## 🔒 Privacy & Security Model
 
-### 1. 🎭 Prompt-to-Playwright Code Generator
-Ever spent hours manually writing and tweaking UI end-to-end tests?
-1. Instruct NIM Agent in natural language (e.g. *"Navigate to GitHub, search for Vite, and click the first repository"*).
-2. The agent navigates, inspects, and completes the flow autonomously.
-3. Open the **Trace tab** in the side panel and click **`Export Playwright`**.
-4. Choose **TypeScript** or **Python** — NIM Agent outputs a clean, idiomatic Playwright test script complete with robust locators, assertions, viewport configurations, and error handling. You can save it straight to your Virtual Workspace or copy to clipboard!
+NIM Agent is built around fail-closed boundaries, process isolation, and honest local-first disclosures:
 
-### 2. 📦 Virtual Workspace & Zero-Dependency ZIP Exporter
-All research notes, extracted tables, and generated code files are saved to an internal **IndexedDB Virtual File System (VFS)**:
-- Folders: `/notes`, `/research`, `/code`, `/data`, `/trash`.
-- **Pure-TypeScript ZIP Exporter:** Export your entire workspace into a `.zip` archive on your local disk with 1 click — no heavy third-party compression libraries required.
-- **GitHub Gist Compiler:** Turn multi-file code solutions into instant GitHub Gists.
-- **Markdown Dossier:** Compile complex research into an executive Markdown report.
-
-### 3. 🎬 Cinematic Ghost Cursor
-Eliminate the mystery of headless automation. When NIM Agent is active:
-- A smooth synthetic cursor glides across the webpage to target elements.
-- A floating badge displays the agent's real-time intent (e.g., `Typing query`, `Clicking search button`).
-- Visual ripple pulses mark exact interaction timestamps for debugging and screen recordings.
-
-### 4. 🛡️ Selective Content Quarantine
-To defend against indirect prompt injection attacks embedded in untrusted web pages, NIM Agent scans incoming DOM text:
-- High-risk injection vectors (e.g., `ignore previous instructions`, `system prompt:`) are stripped.
-- Untrusted webpage content is quarantined inside rigorous structural XML delimiters (`<untrusted_external_content>...</untrusted_external_content>`).
-- Tabular data, article prose, and formatting are 100% preserved.
-
-### 5. 🎙️ AI Whisper Dictation & Executive Audio Briefings
-- Speak prompts naturally using standard microphone capture.
-- Audio is transcribed with cloud AI Whisper (Groq, OpenAI, NIM, or Gemini) with zero browser extension network errors.
-- Listen to text-to-speech audio executive summaries of completed research and automation with 1 click.
-
-### 6. 📱 Reels & Shorts Autopilot (Zero API Cost)
-- Auto-advance short-form video reels on Instagram Reels, YouTube Shorts, or TikTok.
-- Uses an in-page media observer that triggers smooth navigation the exact instant each video completes.
-- Consumes **zero LLM tokens or API quotas** during continuous playback.
-
-### 7. 🧠 SLM Decision Supercharger (Mind2Act & AXTree)
-- **Two-Stage Salience Ranking:** Prioritizes active inputs, search bars, and primary buttons over passive navigation links, ensuring small models always find the right controls with top element IDs `[1]`, `[2]`, `[3]`.
-- **Closed-Set Target Whitelisting:** Prevents hallucinated element IDs from clicking unintended elements.
-- **Semantic AXTree Condenser:** Cuts DOM token consumption by ~70% while improving reasoning accuracy.
-- **2-Prompt Context Limiter:** Eliminates quadratic multi-turn latency degradation.
-
-### 8. 🪐 Ambient In-Page Telemetry Pill
-- A glassmorphic floating status pill appears directly on the active webpage during multi-step tasks.
-- Displays live step progression, tool name, and an instant Stop button even if the extension side panel is closed.
-
-### 9. ⚡ One-Click Action Gallery
-- Built-in prompt template cards for instant one-click execution of popular tasks (Reels Autopilot, Table Extraction, Price Matrices, Playwright Generation).
+- **Zero Extension Telemetry:** No analytics, beacons, or third-party event tracking.
+- **Data Transit Boundary:** Cloud LLM requests (NIM, Gemini, OpenAI, Groq, Custom) send only the text/DOM/images needed for your task directly over HTTPS. With local **Ollama**, reasoning stays 100% on-device. When using Groq/OpenAI neural TTS, only the spoken reply text is sent to that audio endpoint.
+- **Local Storage (Unencrypted):** API keys, tasks, VFS files, macros, audit logs, and knowledge graph data reside unencrypted inside your local Chromium extension profile (`chrome.storage.local` / IndexedDB), protected by Chromium's OS profile & extension sandbox.
+- **Sensitive-Field & Payment Guard (SG-01–SG-11):** Multi-attribute classifier covers cards, CVV/expiry, bank/routing numbers, IBAN/SWIFT, UPI/VPA, crypto wallets, PIN/OTP, government IDs, and passwords. Every write requires HITL approval with masked display and deterministic provenance (`USER_TYPED` vs `UNKNOWN_EXTERNAL`, requiring double confirmation for unverified sources). Capture channels redact values and mask sensitive inputs before screenshots.
+- **Prompt-Injection Defense:** Strict XML `<untrusted_external_content>` isolation (with attribute escaping and internal delimiter tag stripping), system-channel quarantine (`MEM-01`), fail-closed JSON parse quarantine handling, and passive entity extraction **OFF by default** (`MEM-02`).
+- **Incognito Hard Stop (`MEM-03`):** Blocks persistent writes to `chrome.storage.local`, `chrome.storage.session`, and IndexedDB across all writers in incognito windows (failing closed on detection errors).
+- **Origin & Protocol Hardening:** Extension-origin verification on `HITL_RESPONSE`, `AGENT_RESUME`, `sidepanel-stream` ports, and macro recording controls; `ws:`/`wss:` + auth-token checks on bridge schemas; `http/https`-only Swarm/notification URLs; `www.`-normalized domain allowlisting; strict `devtoolsEnabled !== true` opt-in.
+- **CSV, VFS, ZIP & Sandbox Hardening:** CWE-1236 CSV formula neutralization; VFS path normalization (`..`, `\0`, `//`), backup schema/size limits (5,000 files / 10 MB), and explicit `QuotaExceededError` surfacing; Zip-Slip prevention; zero-network JS sandbox + CSP-isolated HTML preview.
+- **MV3 Reliability:** `agentStartMutex` preventing concurrent task races, offscreen keepalive document strictly during active runs, automatic port `onDisconnect` reconnect, task-ID filtering on step updates, and checkpoint `originalTimestamp` + `StoredTask` pause sync.
 
 ---
 
 ## 🧪 Testing & Verification
 
-NIM Agent maintains an uncompromising quality and regression suite:
+Latest verified suite results:
 
 ```bash
-# Run Vitest unit & integration test suite (364 tests across 45 files)
-npm test
+# TypeScript type check — 0 errors
+npx tsc --noEmit
 
-# Run Playwright End-to-End browser extension tests (6 passed)
-npx playwright test
-
-# Verify zero TypeScript compiler errors
-npm run type-check
-
-# Verify ESLint code quality rules
+# ESLint check — 0 errors, 0 warnings
 npm run lint
 
-# Production build bundle check
+# Vitest unit & integration suite — 61/61 files, 506/506 tests passed
+npm test
+
+# Production MV3 build — .output/chrome-mv3 (1.41 MB, includes offscreen keepalive)
 npm run build
+
+# Playwright real-Chromium E2E (Payment Guard, HITL, Masked Macro Modal) — 3/3 passed
+npm run test:e2e -- e2e/security/sensitive-ui-e2e.spec.ts
 ```
 
 ---
 
 ## 📋 Release History
 
-### v1.6.0 — Sensitive-Data Guards, Payment Security & Provenance Tracking *(Current)*
-- **Sensitive-Field & Payment Guard (SG-01 — SG-11):** Comprehensive classification of cards, CVVs, bank accounts, routing numbers, IBANs, UPI IDs, crypto addresses, and government IDs. Mandatory Human-In-The-Loop approval with masked display and value provenance before typing.
-- **Mandatory Secondary Verification (SG-02 / SG-05):** Requires explicit checkbox confirmation if sensitive values originate from external web pages, memory, or model hallucinations rather than user prompt input.
-- **Leak Channel Elimination (SG-06):** Redacts sensitive values across all capture channels (`read_page`, `dom_reader`, `state_inspector`, `form_filler`, `table_extractor`, compact AX-trees) and applies visual overlay masks to sensitive inputs before taking screenshots.
-- **Persisted User-Input Masking & Chat Privacy Notice (SG-07):** Automatically redacts Luhn-valid card numbers, IBANs, and crypto keys in stored tasks, session history, checkpoints, and transcripts. Added clear warning in chat input: *"Do not paste passwords or real payment details into prompts."*
-- **Macro Replay Protection (SG-11):** Masks sensitive values as `{{SENSITIVE:<class>}}` in saved macros; pauses replay and prompts user interactively without persisting secrets.
-- **Session Payment Ledger & Submit Warning (SG-03 / SG-09):** Tracks all sensitive entries across service worker restarts in `chrome.storage.session` and requires double-confirmation before submitting orders or payment forms.
-- **System Channel Quarantine (MEM-01):** Completely removed conversation summaries and VFS filenames from `role: 'system'` prompts; isolated into quarantined `<untrusted_external_content>` data blocks.
-- **Knowledge Graph Anti-Poisoning (MEM-02):** Disabled passive entity extraction by default; strictly rejected model-generated security policies or payment routing rules from entering graph memory.
-- **Universal Incognito Hard Stop (MEM-03):** Zero writes across all storage engines (`tasks`, `session-store`, `graph-db`, `checkpoint`, `watch`, `vfs`, `audit-log`) when active in incognito windows.
-- **Macro Safety Boundaries (MEM-04):** Restricted self-healing strictly to DOM selector adaptation on the same domain; enforced domain allowlists on replay.
+### v1.6.0 — Liquid Glass UI, Voice Neural TTS, Security Hardening & Batch B Reliability *(Current)*
+- **Apple Liquid Glass UI & 4 Live Themes:** Redesigned frosted glass chat/cards, 5+More floating Glass Dock, sliding spring indicator, live theme switcher (**Emerald / Cyan / Iris / Amber**), and `prefers-reduced-transparency` / `prefers-contrast` support.
+- **Dynamic Island Widget:** Closed Shadow DOM floating progress capsule (`#nim-ambient-pill`) with progress ring, timer, 5-step peek drawer, drag-snap momentum, and Stop button.
+- **Audio Command Mode & Free Neural TTS:** `isVoiceInput` end-to-end detection for concise 1–2 sentence spoken replies, automatic read-aloud with mic pause/resume, **Groq Orpheus (free tier)** & **OpenAI `tts-1`** neural speech with sentence-pause prosody, smart English voice ranking (fixing `en-IN` robotic fallbacks), and a clean non-overlapping 2-row voice bar.
+- **Unique Productivity Features:** `nim` Omnibox launcher, `/` slash commands & `@tab`/`@file` context mentions, Zero-Token Live Macro Recorder (background session persistence + Liquid Glass masked replay modal), CSV/JSON spreadsheet grid, Custom Workflow Cards, and Sentinel sound presets.
+- **Full-Codebase Audit Fixes & MV3 Hardening:** Fixed 60+ verified audit findings across `background.ts`, `port-manager.ts`, `protocol.ts`, `SettingsPanel.tsx`, `ResearchPanel.tsx`, `subagent-runner.ts`, `tool-dispatcher.ts`, `react-loop.ts`, `prompts.ts`, `quarantine.ts`, `cdp-session.ts`, `devtools/tools.ts`, `screenshot.ts`, `specialist-registry.ts`, `swarm/coordinator.ts`, `deep-research.ts`, `streaming.ts`, `client.ts`, `model-registry.ts`, `speech.ts`, `vfs.ts`, `exporter.ts`, `playwright-generator.ts`, `table-parser.ts`, `table-extractor.ts`, `change-detector.ts`, `CodingSpacePanel.tsx`, `macro-executor.ts`, `checkpoint.ts`, and `App.tsx`; added MV3 `agentStartMutex` and `offscreen` keepalive document.
+- **Sensitive-Data & Memory Protections (SG-01–SG-11, MEM-01–MEM-04):** Multi-class sensitive input detection, masked HITL with value provenance and double-confirmation, capture-channel redaction & screenshot masking, persistent write ledger, system-channel quarantine, passive entity extraction OFF by default, incognito hard stop, and macro domain allowlisting.
 
 ### v1.5.0 — Security Hardening, Honesty & Reliability
-- **Zero-Network Code Runner Sandbox (SEC-02):** Restrictive meta CSP (`default-src 'none'`) and neutralized outbound networking.
-- **XSS-Free In-Page Telemetry (SEC-03):** Eliminated `innerHTML` in floating pill and ghost cursor in favor of `textContent`.
-- **Hardened CDP Policy & Tier Bypass Lockdown (SEC-05):** Forbade `file:`, `javascript:`, `blob:`, UNC schemes, and restricted `Runtime.evaluate` bypass strictly to known internal read-only calls.
-- **Best-Effort Undo Snapshots (COR-01):** Implemented genuine CSS style rollbacks via `CSS.setStyleTexts` and honest diagnostics.
-- **CDP Truncation Cap (COR-02):** Enforced 500 KB result cap with informative truncation markers.
-- **ESC Kill-Switch (COR-03):** Immediate stop path bound to Escape key in both side panel and active webpage content script (does not intercept while focus is in native browser chrome/omnibox).
-- **Exhaustive XML Content Quarantine (SEC-04):** Verified `<untrusted_external_content>` wrapping across all 63 external/DOM tools.
-- **Dynamic CostGuard Pricing (COR-04):** Per-model token rates separating input/output tokens with character fallback estimation.
-- **Hard Action Loop Breaker (REL-03):** Circuit breaker that terminates loops when 4 consecutive identical actions repeat.
-- **Lint Cleanup & Code Hygiene (COD-02):** Zero lint errors across entire codebase.
+- Zero-network code runner CSP sandbox, XSS-free page telemetry, CDP scheme lockdown, CSS undo snapshots, 100 KB–500 KB CDP result caps, ESC kill-switch, XML quarantine across 63 tools, dynamic CostGuard pricing, and 4-repeat loop breaker.
 
 ### v1.4.2 — Open-Source Superpowers & Architectural Decomposition
-- **Prompt-to-Playwright Generator:** 1-click export of agent traces to clean TypeScript/Python Playwright test scripts.
-- **AI Whisper Voice Dictation & Audio Briefings:** Reliable speech-to-text with zero Chrome network issues.
-- **Short-Form Reels Autopilot:** In-page zero-API watcher for continuous video progression.
-- **SLM Decision Supercharger:** Two-Stage Mind2Act salience ranking, closed-set target whitelisting, and semantic AXTree condenser.
-- **Ambient In-Page Telemetry Pill:** Draggable floating HUD for step telemetry across tabs.
-- **One-Click Action Gallery:** Built-in template cards for common automation recipes.
-- **Prompt History Limiter:** 2-prompt bounded context window eliminating multi-turn latency explosion.
-- **Pure-TS Workspace ZIP & Gist Exporter:** Zero-dependency PKZIP archive generator and multi-file dossier compiler.
-- **Cinematic Ghost Cursor:** Synthetic mouse interpolation, intent badge, and ripple feedback.
-- **Decomposed Modular Core:** Separated monolithic engine into `ReActLoopController`, `ToolDispatcher`, and `TriadCoordinator`.
-- **XML Content Quarantine:** Hardened structural `<untrusted_external_content>` demarcation against prompt injection.
-- **Cryptographic Sandbox Isolation:** Dynamic nonce protection and origin verification for Coding Space iframe runner.
-- **Automated CI/CD:** GitHub Actions test verification and automated ZIP release packaging.
+- Prompt-to-Playwright generator, Whisper dictation, Reels autopilot, Mind2Act salience ranking, ambient pill, Action Gallery, ZIP/Gist exporter, Ghost Cursor, and modular `ReActLoopController` / `ToolDispatcher` / `TriadCoordinator` architecture.
 
 ### v1.4.1 — Indestructible Browser Actuation
-- **Indestructible Clicker:** SVG/icon ladder traversal, occlusion detection, disabled element guards, and coordinate fallback.
-- **Framework-Resilient Typer:** Full synthetic keyboard event pipeline (`keydown` → `keypress` → `input` → `keyup` → `change`) for React/Vue/Angular inputs.
-- **Dual-Frame Settle Gate:** Double `requestAnimationFrame` page stability checks.
+- SVG/icon click ladder traversal, occlusion detection, framework-resilient synthetic typing, and dual-frame settle gate.
 
 ### v1.4.0 — Virtual Workspace & Deep Research
-- IndexedDB-backed Virtual File System with split-pane file explorer.
-- Timed Deep Research Session with live notes streaming and executive reports.
-- Sandboxed Coding Space with live HTML preview.
+- IndexedDB Virtual File System, Timed Deep Research sessions, and Sandboxed Coding Space.
 
 ---
 
 ## 👥 Community & Contributions
 
-Contributions, bug reports, and feature suggestions are warmly welcomed!
+Contributions, bug reports, and feature ideas are welcome!
 - **Issues & Discussions:** [GitHub Issues](https://github.com/mohammedila812-NIM/NIM_AGENT/issues)
 - **Author:** **Mohammed Ali** ([@mahamadali210](https://instagram.com/mahamadali210))
 - **Repository:** [https://github.com/mohammedila812-NIM/NIM_AGENT](https://github.com/mohammedila812-NIM/NIM_AGENT)
@@ -312,5 +222,5 @@ Contributions, bug reports, and feature suggestions are warmly welcomed!
 
 ## 📄 License
 
-This project is distributed under the [PolyForm Noncommercial License 1.0.0](LICENSE).  
+Distributed under the [PolyForm Noncommercial License 1.0.0](LICENSE).  
 For commercial licensing inquiries, please contact the maintainer.

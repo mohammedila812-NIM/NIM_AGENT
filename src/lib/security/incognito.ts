@@ -25,8 +25,8 @@ export async function isTabIncognito(tabId?: number): Promise<boolean> {
       return Boolean(tab?.incognito);
     }
 
-    // Query active tab in current window
-    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    // Query active tab in last focused window (currentWindow is unreliable inside MV3 SW)
+    const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     return Boolean(activeTab?.incognito);
   } catch {
     return false;

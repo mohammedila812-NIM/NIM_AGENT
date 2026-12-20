@@ -4,7 +4,7 @@ import type {
   ChatMessage,
   ProviderConfig,
 } from './types';
-import { parseSSEStream, collectStream } from './streaming';
+import { parseSSEStream } from './streaming';
 
 export const DEFAULT_MAX_RETRIES = 5;
 export const RETRY_BASE_MS = 2000;
@@ -90,7 +90,7 @@ export function extractRetryDelayMs(
           if (d.retryDelay && typeof d.retryDelay === 'string') {
             const secMatch = d.retryDelay.match(/^(\d+(?:\.\d+)?)s$/);
             if (secMatch) {
-              return Math.round(parseFloat(secMatch[1]) * 1000) + 1500;
+              return Math.min(60_000, Math.round(parseFloat(secMatch[1]) * 1000) + 1500);
             }
           }
         }
@@ -99,23 +99,23 @@ export function extractRetryDelayMs(
       // Check nested message inside error object
       if (typeof errObj.message === 'string') {
         const msg = errObj.message;
-        const match = msg.match(/(?:retry in|retry after|wait|retrydelay.*?)\s*(\d+(?:\.\d+)?)\s*(s|sec|seconds|ms)?/i);
+        const match = msg.match(/(?:retry in|retry after|wait|retrydelay.*?)\s*(\d+(?:\.\d+)?)\s*(s|sec|seconds|ms)/i);
         if (match) {
           const val = parseFloat(match[1]);
-          const unit = (match[2] || 's').toLowerCase();
-          return unit.startsWith('ms') ? Math.round(val) + 1000 : Math.round(val * 1000) + 1500;
+          const unit = match[2].toLowerCase();
+          return Math.min(60_000, unit.startsWith('ms') ? Math.round(val) + 1000 : Math.round(val * 1000) + 1500);
         }
       }
     } catch {
       // Body is not JSON, check plain text regex below
     }
 
-    // 3. Regex match on raw error text
-    const textMatch = errorText.match(/(?:retry in|retry after|wait|quota exceeded.*?)\s*(\d+(?:\.\d+)?)\s*(s|sec|seconds|ms)?/i);
+    // 3. Regex match on raw error text (require explicit time unit & cap at 60s)
+    const textMatch = errorText.match(/(?:retry in|retry after|wait)\s*(\d+(?:\.\d+)?)\s*(s|sec|seconds|ms)/i);
     if (textMatch) {
       const val = parseFloat(textMatch[1]);
-      const unit = (textMatch[2] || 's').toLowerCase();
-      return unit.startsWith('ms') ? Math.round(val) + 1000 : Math.round(val * 1000) + 1500;
+      const unit = textMatch[2].toLowerCase();
+      return Math.min(60_000, unit.startsWith('ms') ? Math.round(val) + 1000 : Math.round(val * 1000) + 1500);
     }
   }
 
@@ -132,27 +132,28 @@ export async function chatCompletion(
   options?: ChatCompletionOptions,
 ): Promise<ChatCompletionResponse> {
   const maxRetries = options?.maxRetries ?? DEFAULT_MAX_RETRIES;
-  const body: ChatCompletionRequest = {
-    ...request,
-    messages: stripMetadata(request.messages as ChatMessage[]),
-    stream: false,
-  };
+    const body: ChatCompletionRequest = {
+      ...request,
+      messages: stripMetadata(request.messages as ChatMessage[]),
+      stream: false,
+    };
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  const trimmedKey = config.apiKey?.trim();
-  if (trimmedKey && config.id !== 'ollama') {
-    headers['Authorization'] = `Bearer ${trimmedKey}`;
-  }
-
-  for (let attempt = 0; attempt < maxRetries; attempt++) {
-    if (options?.signal?.aborted) {
-      throw options.signal.reason ?? new DOMException('The user aborted a request.', 'AbortError');
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    const trimmedKey = config.apiKey?.trim();
+    if (trimmedKey && config.id !== 'ollama') {
+      headers['Authorization'] = `Bearer ${trimmedKey}`;
     }
 
-    try {
-      const res = await fetch(`${config.baseUrl}/chat/completions`, {
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      if (options?.signal?.aborted) {
+        throw options.signal.reason ?? new DOMException('The user aborted a request.', 'AbortError');
+      }
+
+      try {
+        const baseUrl = config.baseUrl.replace(/\/+$/, '');
+        const res = await fetch(`${baseUrl}/chat/completions`, {
         method: 'POST',
         headers,
         body: JSON.stringify(body),
@@ -244,7 +245,7 @@ export async function* streamChatCompletion(
     'Content-Type': 'application/json',
   };
   const trimmedKey = config.apiKey?.trim();
-  if (trimmedKey) {
+  if (trimmedKey && config.id !== 'ollama') {
     headers['Authorization'] = `Bearer ${trimmedKey}`;
   }
 
@@ -254,7 +255,8 @@ export async function* streamChatCompletion(
     }
 
     try {
-      const res = await fetch(`${config.baseUrl}/chat/completions`, {
+      const baseUrl = config.baseUrl.replace(/\/+$/, '');
+      const res = await fetch(`${baseUrl}/chat/completions`, {
         method: 'POST',
         headers,
         body: JSON.stringify(body),
@@ -274,19 +276,27 @@ export async function* streamChatCompletion(
           await delay(delayMs, options?.signal);
           continue;
         }
-        throw new Error(`API stream error (${res.status}): ${text}`);
+        const err = new Error(`API stream error (${res.status}): ${text}`) as Error & { nonRetryable?: boolean };
+        err.nonRetryable = true;
+        throw err;
       }
 
       const stream = parseSSEStream(res);
-      const { content } = await collectStream(stream, (chunk) => {
-        onChunk?.(chunk);
-      });
-
-      if (content) yield content;
+      for await (const chunk of stream) {
+        if (options?.signal?.aborted) {
+          throw options.signal.reason ?? new DOMException('The user aborted a request.', 'AbortError');
+        }
+        const text = chunk.choices[0]?.delta?.content;
+        if (text) {
+          onChunk?.(text);
+          yield text;
+        }
+      }
       return;
     } catch (err) {
       const isAbort = (err instanceof Error && err.name === 'AbortError') || options?.signal?.aborted;
-      if (isAbort) {
+      const isNonRetryable = Boolean((err as { nonRetryable?: boolean } | null)?.nonRetryable);
+      if (isAbort || isNonRetryable) {
         throw err;
       }
       if (attempt === maxRetries - 1) throw err;

@@ -28,6 +28,8 @@ export interface WatchTarget {
   status: 'active' | 'paused' | 'error';
   alertCount: number;
   notificationOnMatch: boolean;
+  /** Play audio chime alongside browser notification when change matches (default true). */
+  soundOnMatch?: boolean;
   errorMessage?: string;
   createdAt: number;
   updatedAt: number;

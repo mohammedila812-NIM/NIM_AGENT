@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Folder,
   FileText,
   FileCode,
   Table,
@@ -9,7 +8,6 @@ import {
   Plus,
   Search,
   Edit3,
-  Eye,
   Check,
   Copy,
   Save,
@@ -17,17 +15,17 @@ import {
   RefreshCw,
   FolderOpen,
   Code,
-  Tag,
-  Clock,
   Archive,
+  ArrowUpDown,
 } from 'lucide-react';
 import { vfs, type VFSFile, type VFSStats } from '../../../lib/workspace/vfs';
 import { exportVfsFolderAsZip } from '../../../lib/workspace/exporter';
+import { parseWorkspaceTable, tableToMarkdown } from '../../../lib/workspace/table-parser';
 import { MarkdownMessage } from './MarkdownMessage';
 
-export const WorkspacePanel: React.FC = () => {
+export const WorkspacePanel: React.FC<{ initialSelectedPath?: string | null }> = ({ initialSelectedPath }) => {
   const [files, setFiles] = useState<VFSFile[]>([]);
-  const [selectedPath, setSelectedPath] = useState<string | null>('/notes/welcome.md');
+  const [selectedPath, setSelectedPath] = useState<string | null>(initialSelectedPath || '/notes/welcome.md');
   const [activeFolder, setActiveFolder] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isEditing, setIsEditing] = useState(false);
@@ -39,6 +37,10 @@ export const WorkspacePanel: React.FC = () => {
   const [stats, setStats] = useState<VFSStats>({ totalFiles: 0, totalFolders: 0, totalSizeBytes: 0 });
   const [copied, setCopied] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [tableViewMode, setTableViewMode] = useState<'table' | 'raw'>('table');
+  const [tableFilter, setTableFilter] = useState('');
+  const [tableSort, setTableSort] = useState<{ colIdx: number; asc: boolean } | null>(null);
+  const [mdCopied, setMdCopied] = useState(false);
 
   const loadWorkspace = async () => {
     await vfs.init();
@@ -67,6 +69,16 @@ export const WorkspacePanel: React.FC = () => {
   useEffect(() => {
     void loadWorkspace();
   }, []);
+
+  useEffect(() => {
+    if (initialSelectedPath) {
+      setSelectedPath(initialSelectedPath);
+      setIsEditing(false);
+      void vfs.readFile(initialSelectedPath).then((file) => {
+        if (file) setEditContent(file.content);
+      });
+    }
+  }, [initialSelectedPath]);
 
   const selectedFile = useMemo(() => {
     return files.find((f) => f.path === selectedPath) || null;
@@ -151,7 +163,7 @@ export const WorkspacePanel: React.FC = () => {
   };
 
   const handleExportZip = async () => {
-    const targetFolder = activeFolder === 'all' ? '/' : `/${activeFolder}`;
+    const targetFolder = activeFolder === 'all' ? '/' : activeFolder;
     const { filename, zipBytes } = await exportVfsFolderAsZip(targetFolder);
     const blob = new Blob([zipBytes.buffer as ArrayBuffer], { type: 'application/zip' });
     const url = URL.createObjectURL(blob);
@@ -169,11 +181,48 @@ export const WorkspacePanel: React.FC = () => {
     await loadWorkspace();
   };
 
+  const parsedTable = useMemo(() => {
+    const cur = files.find((f) => f.path === selectedPath);
+    if (!cur) return null;
+    return parseWorkspaceTable(cur.path, cur.content);
+  }, [files, selectedPath]);
+
+  const sortedFilteredRows = useMemo(() => {
+    if (!parsedTable) return [];
+    const q = tableFilter.trim().toLowerCase();
+    const filtered = q
+      ? parsedTable.rows.filter((r) => r.some((cell) => cell.toLowerCase().includes(q)))
+      : [...parsedTable.rows];
+    if (!tableSort) return filtered;
+    const { colIdx, asc } = tableSort;
+    return filtered.sort((a, b) => {
+      const va = a[colIdx] ?? '';
+      const vb = b[colIdx] ?? '';
+      const na = Number(va.replace(/[$,%]/g, ''));
+      const nb = Number(vb.replace(/[$,%]/g, ''));
+      const cmp =
+        va !== '' && vb !== '' && Number.isFinite(na) && Number.isFinite(nb)
+          ? na - nb
+          : va.localeCompare(vb, undefined, { numeric: true, sensitivity: 'base' });
+      return asc ? cmp : -cmp;
+    });
+  }, [parsedTable, tableFilter, tableSort]);
+
+  const handleCopyMarkdownTable = () => {
+    if (!parsedTable) return;
+    const md = tableToMarkdown({ columns: parsedTable.columns, rows: sortedFilteredRows });
+    void navigator.clipboard.writeText(md);
+    setMdCopied(true);
+    setTimeout(() => setMdCopied(false), 1500);
+  };
+
   // Filtered files list
   const filteredFiles = useMemo(() => {
     return files.filter((f) => {
-      // Folder filter
-      if (activeFolder !== 'all') {
+      // Folder filter (exclude /trash items from 'all' unless Trash tab is open)
+      if (activeFolder === 'all') {
+        if (f.parentDir.startsWith('/trash')) return false;
+      } else {
         if (!f.parentDir.startsWith(activeFolder)) return false;
       }
       // Search query
@@ -218,9 +267,9 @@ export const WorkspacePanel: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-full bg-slate-900 text-slate-100 overflow-hidden text-xs">
+    <div className="flex flex-col h-full bg-transparent text-slate-100 overflow-hidden text-xs">
       {/* Top Header */}
-      <div className="p-3 border-b border-slate-800 bg-slate-900/90 flex items-center justify-between gap-2">
+      <div className="p-3 border-b border-white/[0.08] nim-glass-chrome flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <HardDrive className="w-4 h-4 text-brand-400" />
           <span className="font-semibold text-slate-200">NIM Workspace</span>
@@ -378,6 +427,17 @@ export const WorkspacePanel: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
+                  {parsedTable && !isEditing && (
+                    <button
+                      onClick={() => setTableViewMode((m) => (m === 'table' ? 'raw' : 'table'))}
+                      className="px-2 py-0.5 bg-cyan-950/70 border border-cyan-500/30 hover:bg-cyan-900/60 text-cyan-300 rounded flex items-center gap-1 text-[11px]"
+                      title="Switch between Spreadsheet Grid and Raw source"
+                    >
+                      <Table className="w-3 h-3" />
+                      <span>{tableViewMode === 'table' ? 'Raw' : 'Grid'}</span>
+                    </button>
+                  )}
+
                   {isEditing ? (
                     <button
                       onClick={() => void handleSaveEdit()}
@@ -435,6 +495,70 @@ export const WorkspacePanel: React.FC = () => {
                     className="w-full h-full bg-slate-900 border border-slate-800 rounded p-2.5 font-mono text-[11px] text-slate-200 resize-none focus:outline-none focus:border-brand-500"
                     placeholder="Type or paste content here..."
                   />
+                ) : parsedTable && tableViewMode === 'table' ? (
+                  <div className="flex flex-col h-full gap-2">
+                    <div className="flex items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded px-2.5 py-1.5">
+                      <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                        <Search className="w-3 h-3 text-slate-500 shrink-0" />
+                        <input
+                          type="text"
+                          value={tableFilter}
+                          onChange={(e) => setTableFilter(e.target.value)}
+                          placeholder="Filter rows..."
+                          className="w-full bg-transparent text-[11px] text-slate-200 placeholder:text-slate-600 focus:outline-none"
+                        />
+                      </div>
+                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                        {sortedFilteredRows.length}/{parsedTable.rows.length} rows
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleCopyMarkdownTable}
+                        className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[10px] flex items-center gap-1 shrink-0"
+                        title="Copy filtered rows as Markdown table"
+                      >
+                        {mdCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                        <span>{mdCopied ? 'Copied' : 'Copy MD'}</span>
+                      </button>
+                    </div>
+                    <div className="flex-1 overflow-auto border border-slate-800 rounded bg-slate-900/60">
+                      <table className="w-full text-left border-collapse text-[11px] font-mono">
+                        <thead className="sticky top-0 bg-slate-900 border-b border-slate-800 z-10">
+                          <tr>
+                            {parsedTable.columns.map((col, idx) => (
+                              <th
+                                key={`${col}-${idx}`}
+                                onClick={() =>
+                                  setTableSort((prev) =>
+                                    prev && prev.colIdx === idx
+                                      ? { colIdx: idx, asc: !prev.asc }
+                                      : { colIdx: idx, asc: true },
+                                  )
+                                }
+                                className="px-2.5 py-1.5 text-slate-300 font-semibold cursor-pointer hover:bg-slate-800/70 select-none whitespace-nowrap"
+                              >
+                                <span className="inline-flex items-center gap-1">
+                                  <span>{col}</span>
+                                  <ArrowUpDown className="w-2.5 h-2.5 opacity-50" />
+                                </span>
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800/70">
+                          {sortedFilteredRows.slice(0, 250).map((row, rIdx) => (
+                            <tr key={rIdx} className="hover:bg-slate-800/40">
+                              {row.map((cell, cIdx) => (
+                                <td key={cIdx} className="px-2.5 py-1 text-slate-300 max-w-[220px] truncate" title={cell}>
+                                  {cell}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
                 ) : selectedFile.extension === 'md' ? (
                   <div className="prose prose-invert max-w-none text-slate-200">
                     <MarkdownMessage text={selectedFile.content} />

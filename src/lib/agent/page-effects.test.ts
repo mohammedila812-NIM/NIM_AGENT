@@ -2,8 +2,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fxUpdatePill, fxGhostCursor, type PillState } from './page-effects';
 
 describe('Page Effects — DOM Safety & XSS Mitigation (SEC-03)', () => {
+  let capturedShadow: ShadowRoot | null = null;
+
   beforeEach(() => {
     document.body.innerHTML = '';
+    document.getElementById('nim-ambient-pill')?.remove();
+    delete (window as unknown as { __nimWidget?: unknown }).__nimWidget;
+    capturedShadow = null;
+
+    const origAttach = Element.prototype.attachShadow;
+    vi.spyOn(Element.prototype, 'attachShadow').mockImplementation(function (this: Element, init: ShadowRootInit) {
+      const sr = origAttach.call(this, init);
+      capturedShadow = sr;
+      return sr;
+    });
   });
 
   it('escapes malicious HTML payloads in pill tool name via textContent', async () => {
@@ -28,12 +40,15 @@ describe('Page Effects — DOM Safety & XSS Mitigation (SEC-03)', () => {
 
     const pill = document.getElementById('nim-ambient-pill');
     expect(pill).not.toBeNull();
+    // Closed Shadow DOM keeps internal tool text & controls hidden from host-page JS
+    expect(pill?.shadowRoot).toBeNull();
+    expect(capturedShadow).not.toBeNull();
 
-    // Verify no <img> tag or script execution node was created
-    expect(pill?.querySelector('img')).toBeNull();
+    // Verify no <img> tag or script execution node was created inside the shadow root
+    expect(capturedShadow?.querySelector('img')).toBeNull();
 
     // Verify textContent safely contains the raw string
-    expect(pill?.textContent).toContain('<img src=x onerror="alert(document.cookie)">');
+    expect(capturedShadow?.textContent).toContain('<img src=x onerror="alert(document.cookie)">');
   });
 
   it('safely renders intent label without innerHTML XSS injection in ghost cursor', async () => {
@@ -83,7 +98,10 @@ describe('Page Effects — DOM Safety & XSS Mitigation (SEC-03)', () => {
       taskId: 'task-stop-test',
     });
 
-    const stopBtn = document.getElementById('nim-pill-stop-btn');
+    // Host page cannot directly query or click Stop button inside closed shadow root
+    expect(document.getElementById('nim-pill-stop-btn')).toBeNull();
+
+    const stopBtn = capturedShadow?.getElementById('nim-pill-stop-btn');
     expect(stopBtn).not.toBeNull();
     stopBtn?.click();
 

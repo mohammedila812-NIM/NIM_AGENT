@@ -23,4 +23,18 @@ describe('Message Protocol Validation', () => {
     expect(isValidMessage({ type: 'HITL_RESPONSE', taskId: 't1', approved: true })).toBe(true);
     expect(isValidMessage({ type: 'HITL_RESPONSE', taskId: 't1', approved: 'yes' })).toBe(false);
   });
+
+  it('validates AGENT_STOP (optional taskId), PLAY_ALERT_SOUND, and CONTEXT_MENU_TASK', () => {
+    expect(isValidMessage({ type: 'AGENT_STOP' })).toBe(true);
+    expect(isValidMessage({ type: 'AGENT_STOP', taskId: 't-1' })).toBe(true);
+    expect(isValidMessage({ type: 'PLAY_ALERT_SOUND', source: 'watch', watchId: 'w1' })).toBe(true);
+    expect(isValidMessage({ type: 'CONTEXT_MENU_TASK', instruction: 'Summarize page' })).toBe(true);
+    expect(isValidMessage({ type: 'PAGE_CHANGE_DETECTED', target: 'page', summary: 'x', withSound: false })).toBe(true);
+  });
+
+  it('validates optional boolean isVoiceInput on AGENT_START', () => {
+    expect(isValidMessage({ type: 'AGENT_START', taskId: 't1', instruction: 'open google', isVoiceInput: true })).toBe(true);
+    expect(isValidMessage({ type: 'AGENT_START', taskId: 't1', instruction: 'open google', isVoiceInput: false })).toBe(true);
+    expect(isValidMessage({ type: 'AGENT_START', taskId: 't1', instruction: 'open google', isVoiceInput: 'yes' })).toBe(false);
+  });
 });

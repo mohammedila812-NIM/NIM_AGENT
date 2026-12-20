@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NIM Agent — Superpower Grid</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  .wrap {
+    position: absolute;
+    inset: 118px 96px 96px;
+    display: flex;
+    flex-direction: column;
+    gap: 34px;
+    z-index: 10;
+  }
+  .header-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 32px;
+  }
+  .grid-6 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 26px;
+    flex: 1;
+  }
+  .feat-card {
+    border-radius: 28px;
+    padding: 34px 32px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .feat-icon {
+    width: 62px;
+    height: 62px;
+    border-radius: 18px;
+    display: grid;
+    place-items: center;
+    font-family: var(--font-mono);
+    font-size: 24px;
+    font-weight: 700;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+  }
+  .feat-title {
+    font-size: 32px;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+  .feat-desc {
+    font-size: 21px;
+    line-height: 1.4;
+    color: var(--ink-muted);
+  }
+  .theme-dots {
+    display: flex;
+    gap: 10px;
+    margin-top: 4px;
+  }
+  .t-dot {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    border: 2px solid rgba(255,255,255,0.4);
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="bg-grid"></div>
+  <div class="orb orb-iris" id="orb1" style="width:650px;height:650px;left:640px;top:60px;"></div>
+  <div class="orb orb-emerald" id="orb2" style="width:580px;height:580px;right:80px;bottom:80px;"></div>
+  <div id="particles"></div>
+
+  <div class="chrome-top">
+    <div class="brand-mark"><img src="assets/logo.jpg" alt=""><span>NIM AGENT</span></div>
+    <div class="brand-ver">SUPERPOWERS</div>
+  </div>
+
+  <div class="wrap">
+    <div class="header-row">
+      <div>
+        <div class="eyebrow" id="eye"><span class="eyebrow-bar"></span>Built for Speed &amp; Craft</div>
+        <h2 class="headline grad-text" id="head" style="margin-top:12px;">Everything inside one side panel.</h2>
+      </div>
+      <div class="pill" id="tag"><span class="dot dot-cyan"></span>Zero External Servers</div>
+    </div>
+
+    <div class="grid-6">
+      <div class="glass feat-card" id="c0">
+        <div class="feat-icon" style="background:rgba(16,185,129,.16);color:#34d399;">nim</div>
+        <div>
+          <div class="feat-title">Omnibox Launcher</div>
+          <div class="feat-desc">Type <strong>nim</strong> + Tab in the address bar to launch tasks from any tab.</div>
+        </div>
+      </div>
+
+      <div class="glass feat-card" id="c1">
+        <div class="feat-icon" style="background:rgba(6,182,212,.16);color:#22d3ee;">/@</div>
+        <div>
+          <div class="feat-title">Slash &amp; Mentions</div>
+          <div class="feat-desc">Instant <strong>/</strong> workflows plus <strong>@tab</strong> &amp; <strong>@file</strong> context injection.</div>
+        </div>
+      </div>
+
+      <div class="glass feat-card" id="c2">
+        <div class="feat-icon" style="background:rgba(244,63,94,.16);color:#fb7185;">●</div>
+        <div>
+          <div class="feat-title">0-Token Macro Recorder</div>
+          <div class="feat-desc">Record clicks once. Replay forever with domain bounds &amp; masked secrets.</div>
+        </div>
+      </div>
+
+      <div class="glass feat-card" id="c3">
+        <div class="feat-icon" style="background:rgba(139,92,246,.18);color:#a78bfa;">⬭</div>
+        <div>
+          <div class="feat-title">Dynamic Island Widget</div>
+          <div class="feat-desc">Closed Shadow DOM corner capsule with progress ring, 5-step drawer &amp; Stop.</div>
+        </div>
+      </div>
+
+      <div class="glass feat-card" id="c4">
+        <div class="feat-icon" style="background:rgba(245,158,11,.16);color:#fbbf24;">✦</div>
+        <div>
+          <div class="feat-title">4 Live Glass Themes</div>
+          <div class="feat-desc">Aurora Emerald, Liquid Cyan, Iris Prism &amp; Solar Amber frosted UI.</div>
+          <div class="theme-dots">
+            <span class="t-dot" style="background:linear-gradient(135deg,#10b981,#06b6d4);"></span>
+            <span class="t-dot" style="background:linear-gradient(135deg,#0ea5e9,#6366f1);"></span>
+            <span class="t-dot" style="background:linear-gradient(135deg,#8b5cf6,#ec4899);"></span>
+            <span class="t-dot" style="background:linear-gradient(135deg,#f59e0b,#f43f5e);"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass feat-card" id="c5">
+        <div class="feat-icon" style="background:rgba(16,185,129,.16);color:#6ee7b7;">♪</div>
+        <div>
+          <div class="feat-title">Sentinel Sound Alerts</div>
+          <div class="feat-desc">Zero-token page monitors with chime, double-chime &amp; muted presets.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="shot-index">03 / 05</div>
+  <div class="film-progress-track"><div class="film-progress-fill" id="prog"></div></div>
+  <div class="vignette"></div>
+</div>
+
+<script type="module">
+import { seg, buildParticles, updateParticles, updateProgress, applyReveal } from "./film-utils.js";
+
+const particles = buildParticles(document.getElementById("particles"), 24, 31);
+const eye = document.getElementById("eye");
+const head = document.getElementById("head");
+const tag = document.getElementById("tag");
+const prog = document.getElementById("prog");
+const cards = [0,1,2,3,4,5].map((i) => document.getElementById(`c${i}`));
+const orb1 = document.getElementById("orb1");
+const orb2 = document.getElementById("orb2");
+
+window.film = {
+  duration: 6.0,
+  ready: Promise.all([document.fonts.ready]),
+  frame(t) {
+    updateParticles(particles, t);
+    updateProgress(prog, 9.5, t, 24);
+
+    orb1.style.transform = `translate3d(${(Math.sin(t * 0.6) * 40).toFixed(1)}px, ${(Math.cos(t * 0.5) * 24).toFixed(1)}px, 0)`;
+    orb2.style.transform = `translate3d(${(Math.cos(t * 0.7) * -32).toFixed(1)}px, ${(Math.sin(t * 0.65) * -22).toFixed(1)}px, 0)`;
+
+    applyReveal(eye, seg(t, 0.05, 0.5), { yFrom: 18 });
+    applyReveal(head, seg(t, 0.16, 0.68), { yFrom: 36 });
+    applyReveal(tag, seg(t, 0.3, 0.6), { yFrom: 20 });
+
+    cards.forEach((card, i) => {
+      applyReveal(card, seg(t, 0.45 + i * 0.18, 0.75), { yFrom: 48, scaleFrom: 0.92 });
+    });
+  },
+};
+</script>
+</body>
+</html>

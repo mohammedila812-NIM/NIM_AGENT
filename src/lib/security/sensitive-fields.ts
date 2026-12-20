@@ -678,8 +678,8 @@ export async function validateSensitiveWrite(
     };
   }
 
-  // Register in task payment tracker for final submit confirmation (SG-03 / SG-09)
-  const isIncog = await isTabIncognito(req.tabId).catch(() => false);
+  // Register in task payment tracker for final submit confirmation (SG-03 / SG-09); fail closed on incognito check
+  const isIncog = await isTabIncognito(req.tabId).catch(() => true);
   await recordSensitiveWriteEvent(
     domain,
     fieldClass,
@@ -875,6 +875,12 @@ export function clearInMemoryLedgerForTest(): void {
 if (typeof chrome !== 'undefined') {
   chrome.tabs?.onRemoved?.addListener((tabId) => {
     void cleanupTabLedger(tabId).catch(() => {});
+  });
+  // Fallback cleanup when tab navigates/updates URL (works without optional webNavigation permission)
+  chrome.tabs?.onUpdated?.addListener((tabId, changeInfo) => {
+    if (changeInfo.url) {
+      void cleanupTabLedger(tabId).catch(() => {});
+    }
   });
   chrome.webNavigation?.onBeforeNavigate?.addListener((details) => {
     if (details.frameId === 0) {

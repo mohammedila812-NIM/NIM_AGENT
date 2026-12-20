@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NIM Agent — Outro</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  .outro-wrap {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+    text-align: center;
+    z-index: 10;
+    padding: 0 120px;
+  }
+  .cta-card {
+    border-radius: 32px;
+    padding: 36px 58px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+  }
+  .shortcut {
+    font-family: var(--font-mono);
+    font-size: 38px;
+    letter-spacing: 0.06em;
+    color: var(--emerald-bright);
+    padding: 12px 30px;
+    border-radius: 16px;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(52, 211, 153, 0.4);
+  }
+  .repo {
+    font-family: var(--font-mono);
+    font-size: 28px;
+    color: var(--ink);
+    letter-spacing: 0.02em;
+  }
+  .credit {
+    font-size: 22px;
+    color: var(--ink-muted);
+    margin-top: 4px;
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="bg-grid"></div>
+  <div class="orb orb-emerald" id="orb1" style="width:720px;height:720px;left:600px;top:160px;"></div>
+  <div class="orb orb-iris" id="orb2" style="width:540px;height:540px;left:220px;bottom:80px;"></div>
+  <div class="orb orb-cyan" id="orb3" style="width:540px;height:540px;right:200px;top:120px;"></div>
+  <div id="particles"></div>
+
+  <div class="chrome-top">
+    <div class="brand-mark"><img src="assets/logo.jpg" alt=""><span>NIM AGENT</span></div>
+    <div class="brand-ver">OPEN SOURCE</div>
+  </div>
+
+  <div class="outro-wrap">
+    <div class="eyebrow" id="eye"><span class="eyebrow-bar"></span>Ready in Seconds<span class="eyebrow-bar"></span></div>
+    <h2 class="headline grad-text" id="head" style="font-size:108px;">Install in 1 Click.</h2>
+
+    <div class="glass cta-card" id="card">
+      <div class="shortcut">Alt + Shift + N</div>
+      <div class="repo">github.com/mohammedila812-NIM/NIM_AGENT</div>
+      <div class="hero-badges" style="display:flex;gap:14px;margin-top:4px;">
+        <div class="pill" style="font-size:20px;padding:10px 22px;"><span class="dot"></span>Chrome · Edge · Brave</div>
+        <div class="pill" style="font-size:20px;padding:10px 22px;"><span class="dot dot-cyan"></span>v1.6.0 · Zero Backend</div>
+      </div>
+    </div>
+
+    <div class="credit" id="credit">Built by <strong style="color:#f4f7fc;">Mohammed Ali</strong> · Instagram <span style="color:#22d3ee;">@mahamadali210</span></div>
+  </div>
+
+  <div class="shot-index">05 / 05</div>
+  <div class="film-progress-track"><div class="film-progress-fill" id="prog"></div></div>
+  <div class="vignette"></div>
+</div>
+
+<script type="module">
+import { seg, easeOutBack, lerp, buildParticles, updateParticles, updateProgress, applyReveal } from "./film-utils.js";
+
+const particles = buildParticles(document.getElementById("particles"), 28, 61);
+const eye = document.getElementById("eye");
+const head = document.getElementById("head");
+const card = document.getElementById("card");
+const credit = document.getElementById("credit");
+const prog = document.getElementById("prog");
+const orb1 = document.getElementById("orb1");
+
+window.film = {
+  duration: 4.0,
+  ready: Promise.all([document.fonts.ready]),
+  frame(t) {
+    updateParticles(particles, t);
+    updateProgress(prog, 20.0, t, 24);
+
+    orb1.style.transform = `scale(${lerp(0.95, 1.08, Math.sin(t * 0.9) * 0.5 + 0.5).toFixed(4)})`;
+
+    applyReveal(eye, seg(t, 0.05, 0.5), { yFrom: 18 });
+    applyReveal(head, seg(t, 0.16, 0.68), { yFrom: 42 });
+
+    const cp = seg(t, 0.42, 0.8);
+    const cb = easeOutBack(cp, 1.3);
+    card.style.opacity = Math.min(1, cp * 1.4).toFixed(3);
+    card.style.transform = `translate3d(0, ${lerp(36, 0, cb).toFixed(2)}px, 0) scale(${lerp(0.9, 1, cb).toFixed(4)})`;
+
+    applyReveal(credit, seg(t, 0.95, 0.7), { yFrom: 20 });
+
+    // Gentle fade to dark at final 0.35s
+    const fadeOut = seg(t, 3.65, 0.35);
+    document.querySelector(".outro-wrap").style.opacity = (1 - fadeOut * 0.45).toFixed(3);
+  },
+};
+</script>
+</body>
+</html>

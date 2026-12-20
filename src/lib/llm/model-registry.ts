@@ -41,8 +41,8 @@ export function getModelPricing(modelId: string, providerId?: string): ModelPric
   const lower = modelId.toLowerCase();
   const prov = providerId?.toLowerCase() || '';
 
-  // 1. Local zero-cost compute (Ollama, Chrome AI, local models)
-  if (prov === 'ollama' || prov === 'chrome-ai' || lower.includes('ollama') || lower.includes('local')) {
+  // 1. Local zero-cost compute (explicit provider IDs only — never substring 'local'!)
+  if (prov === 'ollama' || prov === 'chrome-ai' || prov === 'nim-local') {
     return { inputPerMillion: 0, outputPerMillion: 0 };
   }
 
@@ -80,7 +80,7 @@ export function getModelPricing(modelId: string, providerId?: string): ModelPric
   if (lower.includes('gpt-4o')) {
     return { inputPerMillion: 2.5, outputPerMillion: 10.0 };
   }
-  if (lower.includes('o1') || lower.includes('o3')) {
+  if (/(?:^|[-_/])(o1|o3)(?:$|[-_/])/.test(lower)) {
     return { inputPerMillion: 15.0, outputPerMillion: 60.0 };
   }
 
@@ -163,7 +163,8 @@ export async function discoverModels(config: ProviderConfig): Promise<Discovered
     headers['Authorization'] = `Bearer ${config.apiKey}`;
   }
 
-  const res = await fetch(`${config.baseUrl}/models`, { headers });
+  const baseUrl = config.baseUrl.replace(/\/+$/, '');
+  const res = await fetch(`${baseUrl}/models`, { headers });
   if (!res.ok) {
     throw new Error(`Failed to fetch models (${res.status}): ${await res.text()}`);
   }
@@ -264,7 +265,12 @@ export function inferVisionSupport(id: string): boolean {
     return false;
   }
 
-  return /vision|vl|visual|neva|llava|bakllava|pixtral|moondream|minicpm-v|gemini|claude|gpt-4o|gpt-4-turbo|gpt-4\.5|o1|o3/i.test(id);
+  // Known legacy text-only Claude versions
+  if (/^claude-(?:1|2|instant)/i.test(lower)) {
+    return false;
+  }
+
+  return /vision|(?:^|[-_/])vl(?:$|[-_/])|visual|neva|llava|bakllava|pixtral|moondream|minicpm-v|gemini|claude-(?:3|4|sonnet|opus|haiku)|gpt-4o|gpt-4-turbo|gpt-4\.5|(?:^|[-_/])(o1|o3)(?:$|[-_/])/i.test(id);
 }
 
 function inferAgentTuned(id: string): boolean {

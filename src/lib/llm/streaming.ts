@@ -9,10 +9,14 @@ export async function* parseSSEStream(
   const decoder = new TextDecoder();
   let buffer = '';
 
+  let streamFinished = false;
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        streamFinished = true;
+        break;
+      }
       buffer += decoder.decode(value, { stream: true });
 
       const lines = buffer.split('\n');
@@ -30,7 +34,21 @@ export async function* parseSSEStream(
         }
       }
     }
+
+    // Flush decoder & any trailing line without a newline terminator
+    buffer += decoder.decode();
+    const trailing = buffer.trim();
+    if (trailing && trailing !== 'data: [DONE]' && trailing.startsWith('data: ')) {
+      try {
+        yield JSON.parse(trailing.slice(6)) as ChatCompletionChunk;
+      } catch {
+        // Ignore malformed trailing line
+      }
+    }
   } finally {
+    if (!streamFinished) {
+      await reader.cancel().catch(() => {});
+    }
     reader.releaseLock();
   }
 }

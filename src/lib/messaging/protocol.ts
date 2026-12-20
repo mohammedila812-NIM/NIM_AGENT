@@ -82,7 +82,7 @@ export interface AgentAction {
 
 // Schemas for extension messages
 export const ConversationTurnSchema = z.object({
-  role: z.enum(['user', 'assistant', 'system']),
+  role: z.enum(['user', 'assistant']),
   content: z.string(),
 });
 export type ConversationTurn = z.infer<typeof ConversationTurnSchema>;
@@ -93,13 +93,14 @@ const AgentStartSchema = z.object({
   instruction: z.string(),
   modelId: z.string().optional(),
   visionOptIn: z.boolean().optional(),
+  isVoiceInput: z.boolean().optional(),
   conversationHistory: z.array(ConversationTurnSchema).optional(),
   tabId: z.number().optional(),
 });
 
 const AgentStopSchema = z.object({
   type: z.literal('AGENT_STOP'),
-  taskId: z.string(),
+  taskId: z.string().optional(),
 });
 
 const HITLResponseSchema = z.object({
@@ -225,8 +226,15 @@ const SubagentHITLResponseSchema = z.object({
 const BridgeConnectSchema = z.object({
   type: z.literal('BRIDGE_CONNECT'),
   payload: z.object({
-    url: z.string(),
-    authToken: z.string(),
+    url: z.string().refine((val) => {
+      try {
+        const parsed = new URL(val);
+        return parsed.protocol === 'ws:' || parsed.protocol === 'wss:';
+      } catch {
+        return false;
+      }
+    }, { message: 'Bridge URL must use ws: or wss: protocol' }),
+    authToken: z.string().min(1),
   }),
 });
 
@@ -252,6 +260,7 @@ const PageChangeDetectedSchema = z.object({
   url: z.string().optional(),
   timestamp: z.number().optional(),
   tabId: z.number().optional(),
+  withSound: z.boolean().optional(),
 });
 
 const SentinelTriggerActionSchema = z.object({
@@ -263,6 +272,31 @@ const SentinelTriggerActionSchema = z.object({
 
 const DevToolsKillSwitchSchema = z.object({
   type: z.literal('DEVTOOLS_KILL_SWITCH'),
+});
+
+const PlayAlertSoundSchema = z.object({
+  type: z.literal('PLAY_ALERT_SOUND'),
+  source: z.enum(['sentinel', 'watch']).optional(),
+  watchId: z.string().optional(),
+  title: z.string().optional(),
+});
+
+const ContextMenuTaskSchema = z.object({
+  type: z.literal('CONTEXT_MENU_TASK'),
+  instruction: z.string(),
+  pageUrl: z.string().optional(),
+  tabId: z.number().optional(),
+  timestamp: z.number().optional(),
+});
+
+const RecordedMacroStepSchema = z.object({
+  type: z.literal('RECORDED_MACRO_STEP'),
+  action: z.object({
+    tool: z.string(),
+    args: z.record(z.unknown()).optional(),
+    targetLabel: z.string().optional(),
+    reasoning: z.string().optional(),
+  }),
 });
 
 export const MessageSchema = z.discriminatedUnion('type', [
@@ -277,6 +311,8 @@ export const MessageSchema = z.discriminatedUnion('type', [
   PingSchema,
   PongSchema,
   DevToolsKillSwitchSchema,
+  PlayAlertSoundSchema,
+  ContextMenuTaskSchema,
   StreamChunkSchema,
   StreamDoneSchema,
   TaskStatusSchema,
@@ -294,6 +330,7 @@ export const MessageSchema = z.discriminatedUnion('type', [
   BridgeStateChangedSchema,
   PageChangeDetectedSchema,
   SentinelTriggerActionSchema,
+  RecordedMacroStepSchema,
 ]);
 
 export type ExtensionMessage = z.infer<typeof MessageSchema>;

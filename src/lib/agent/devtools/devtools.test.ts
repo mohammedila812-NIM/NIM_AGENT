@@ -14,6 +14,7 @@ import * as path from 'path';
 describe('Chrome DevTools Protocol (CDP) Security & Architecture Test Suite', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    await chrome.storage.local.set({ devtoolsEnabled: true });
     await cdpSession.detachAll('Test reset');
   });
 
@@ -243,6 +244,7 @@ describe('Chrome DevTools Protocol (CDP) Security & Architecture Test Suite', ()
     });
 
     it('detects payload shift and aborts execution when hash mismatch occurs', async () => {
+      await chrome.storage.local.set({ devtoolsMaxTier: 'T2' });
       const originalPayload = { method: 'DOM.setOuterHTML', params: { nodeId: 42, outerHTML: '<div>Safe</div>' } };
       const originalHash = await computePayloadHash(originalPayload);
 
@@ -259,6 +261,7 @@ describe('Chrome DevTools Protocol (CDP) Security & Architecture Test Suite', ()
     });
 
     it('denies action when HITL callback declines or times out', async () => {
+      await chrome.storage.local.set({ devtoolsMaxTier: 'T2' });
       const res = await cdpSession.send(1, 'DOM.setOuterHTML', { nodeId: 42, outerHTML: '<b>test</b>' }, {
         tier: 'T2',
         onHITLRequired: async () => false, // User clicked Decline
@@ -347,6 +350,7 @@ describe('Chrome DevTools Protocol (CDP) Security & Architecture Test Suite', ()
     });
 
     it('successfully rolls back HTML edits via DOM.setOuterHTML', async () => {
+      await chrome.storage.local.set({ devtoolsMaxTier: 'T2' });
       cdpSession.pushUndoSnapshot({
         id: '3',
         tabId: 1,
@@ -375,6 +379,7 @@ describe('Chrome DevTools Protocol (CDP) Security & Architecture Test Suite', ()
     });
 
     it('successfully rolls back style edits via CSS.setStyleTexts', async () => {
+      await chrome.storage.local.set({ devtoolsMaxTier: 'T2' });
       cdpSession.pushUndoSnapshot({
         id: '4',
         tabId: 1,

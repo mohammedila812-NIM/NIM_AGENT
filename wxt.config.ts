@@ -32,6 +32,7 @@ export default defineConfig({
       'contextMenus',
       'audioCapture',
       'debugger',
+      'offscreen',
     ],
     host_permissions: [
       'https://integrate.api.nvidia.com/*',

@@ -83,10 +83,25 @@ class SpecialistRegistry {
     }
 
     const effectiveTier = tierCheck.effectiveTier;
-    await setDevToolsSessionTier(params.tabId, effectiveTier);
     const jobId = `spec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
-    // 3. Tab Mutating Lock (if T2 or T3)
+    // 3. Resolve Model & Provider BEFORE mutating session tier or acquiring tab lock
+    const roleConfig = settings.roles?.[params.role];
+    const activeProviderId = (localSettings.activeProviderId as string) || 'nim-cloud';
+
+    const providerId = roleConfig?.providerId?.trim() || activeProviderId;
+    const modelId = roleConfig?.modelId?.trim() || 'meta/llama-3.3-70b-instruct';
+    let apiKey = roleConfig?.apiKey?.trim() || '';
+
+    // Enforce cross-provider setting BEFORE lock acquisition (fixes tab-lock leak!)
+    if (providerId !== activeProviderId && !settings.allowCrossProvider) {
+      return {
+        success: false,
+        error: `CROSS_PROVIDER_BLOCKED: Specialist role "${params.role}" is configured with provider "${providerId}", but the main agent is on "${activeProviderId}". To allow data to be sent to a secondary provider, please enable "Allow Cross-Provider Specialist" in Settings.`,
+      };
+    }
+
+    // 4. Tab Mutating Lock (if T2 or T3)
     const lockRes = tabLockManager.acquireLock(params.tabId, jobId, params.role, effectiveTier);
     if (!lockRes.success && lockRes.existingLock) {
       return {
@@ -95,21 +110,7 @@ class SpecialistRegistry {
       };
     }
 
-    // 4. Resolve Model & Provider
-    const roleConfig = settings.roles?.[params.role];
-    const activeProviderId = (localSettings.activeProviderId as string) || 'nim-cloud';
-
-    const providerId = roleConfig?.providerId?.trim() || activeProviderId;
-    const modelId = roleConfig?.modelId?.trim() || 'meta/llama-3.3-70b-instruct';
-    let apiKey = roleConfig?.apiKey?.trim() || '';
-
-    // Enforce cross-provider setting
-    if (providerId !== activeProviderId && !settings.allowCrossProvider) {
-      return {
-        success: false,
-        error: `CROSS_PROVIDER_BLOCKED: Specialist role "${params.role}" is configured with provider "${providerId}", but the main agent is on "${activeProviderId}". To allow data to be sent to a secondary provider, please enable "Allow Cross-Provider Specialist" in Settings.`,
-      };
-    }
+    await setDevToolsSessionTier(params.tabId, effectiveTier);
 
     // Resolve API key if not explicitly set on the role
     if (!apiKey) {

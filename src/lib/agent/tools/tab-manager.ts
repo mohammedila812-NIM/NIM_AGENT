@@ -28,6 +28,9 @@ export async function switchTab(tabIdOrUrl: number | string): Promise<{ success:
 
   if (typeof tabIdOrUrl === 'number') {
     targetTab = tabs.find((t) => t.id === tabIdOrUrl);
+  } else if (/^\d+$/.test(String(tabIdOrUrl).trim())) {
+    const parsedId = Number(String(tabIdOrUrl).trim());
+    targetTab = tabs.find((t) => t.id === parsedId);
   } else {
     const query = String(tabIdOrUrl).toLowerCase();
     targetTab = tabs.find((t) => (t.url?.toLowerCase().includes(query) || t.title?.toLowerCase().includes(query)));

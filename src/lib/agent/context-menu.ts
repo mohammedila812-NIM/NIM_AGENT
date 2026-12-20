@@ -8,6 +8,8 @@
  * - "NIM: Summarize this page"
  */
 
+import { wrapUntrustedContent } from './prompts';
+
 export function setupContextMenus(): void {
   if (!chrome.contextMenus) return;
 
@@ -55,19 +57,20 @@ export function setupContextMenus(): void {
     const selectedText = (info.selectionText || '').trim();
     const pageUrl = tab.url || info.pageUrl || '';
 
+    const safeSelection = selectedText ? wrapUntrustedContent(selectedText, `context-menu:${pageUrl}`) : '';
     switch (info.menuItemId) {
       case 'nim_extract_table':
         instruction = selectedText
-          ? `Extract structured tabular data from the selected content: "${selectedText}" and save it into a new CSV file in the Virtual Workspace (/data/).`
+          ? `Extract structured tabular data from the selected content below and save it into a new CSV file in the Virtual Workspace (/data/).\n${safeSelection}`
           : `Extract the main table or list from this webpage (${pageUrl}) and save it as a CSV file in the Virtual Workspace (/data/).`;
         break;
 
       case 'nim_swarm_research':
-        instruction = `Launch a parallel research swarm on: "${selectedText}". Compare top sources and compile a synthesized report.`;
+        instruction = `Launch a parallel research swarm on the selected topic below. Compare top sources and compile a synthesized report.\n${safeSelection}`;
         break;
 
       case 'nim_save_knowledge':
-        instruction = `Extract the key entities, specs, and facts from this text and save them into the Knowledge Graph: "${selectedText}". Source URL: ${pageUrl}`;
+        instruction = `Extract the key entities, specs, and facts from the selected text below and save them into the Knowledge Graph. Source URL: ${pageUrl}\n${safeSelection}`;
         break;
 
       case 'nim_summarize_page':
@@ -76,13 +79,21 @@ export function setupContextMenus(): void {
     }
 
     if (instruction) {
-      // Broadcast to sidepanel to trigger automatic task start
-      chrome.runtime.sendMessage({
-        type: 'CONTEXT_MENU_TASK',
+      const payload = {
+        type: 'CONTEXT_MENU_TASK' as const,
         instruction,
         pageUrl,
+        tabId: tab.id,
         timestamp: Date.now(),
-      }).catch(() => {});
+      };
+      // Store in session in case the newly opened sidepanel takes a moment to mount
+      try {
+        if (chrome.storage?.session) {
+          await chrome.storage.session.set({ pendingContextTask: payload });
+        }
+      } catch { /* ignore */ }
+      // Broadcast to already-open sidepanel
+      chrome.runtime.sendMessage(payload).catch(() => {});
     }
   });
 }

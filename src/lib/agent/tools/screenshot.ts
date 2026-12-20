@@ -122,9 +122,10 @@ export async function applySensitiveMasks(tabId: number): Promise<MaskResult> {
       },
     });
 
-    return results[0]?.result ?? { maskedCount: 0, hasUnmaskableFrame: false };
+    return results[0]?.result ?? { maskedCount: 0, hasUnmaskableFrame: true, unmaskableReason: 'Mask script returned no result' };
   } catch {
-    return { maskedCount: 0, hasUnmaskableFrame: false };
+    // Fail closed: refuse screenshot capture if sensitive masking failed
+    return { maskedCount: 0, hasUnmaskableFrame: true, unmaskableReason: 'Failed to apply sensitive field masks before screenshot' };
   }
 }
 
@@ -137,12 +138,20 @@ export async function removeSensitiveMasks(tabId: number): Promise<void> {
     await chrome.scripting.executeScript({
       target: { tabId },
       func: () => {
-        document.querySelectorAll('.nim-sensitive-overlay-mask').forEach((el) => el.remove());
-        document.querySelectorAll('[data-nim-masked]').forEach((el) => el.removeAttribute('data-nim-masked'));
+        function clearMasksInRoot(root: Document | ShadowRoot): void {
+          root.querySelectorAll('.nim-sensitive-overlay-mask').forEach((el) => el.remove());
+          root.querySelectorAll('[data-nim-masked]').forEach((el) => el.removeAttribute('data-nim-masked'));
+          const all = Array.from(root.querySelectorAll('*'));
+          for (const node of all) {
+            if (node.shadowRoot) {
+              clearMasksInRoot(node.shadowRoot);
+            }
+          }
+        }
+        clearMasksInRoot(document);
         document.querySelectorAll('iframe').forEach((f) => {
           try {
-            f.contentDocument?.querySelectorAll('.nim-sensitive-overlay-mask').forEach((el) => el.remove());
-            f.contentDocument?.querySelectorAll('[data-nim-masked]').forEach((el) => el.removeAttribute('data-nim-masked'));
+            if (f.contentDocument) clearMasksInRoot(f.contentDocument);
           } catch { /* ignore cross-origin */ }
         });
       },
@@ -155,10 +164,17 @@ export async function removeSensitiveMasks(tabId: number): Promise<void> {
 /** Capture the active tab viewport as a base64 PNG with sensitive overlays applied and restored. */
 export async function captureViewport(targetTabId?: number): Promise<string> {
   let tabId = targetTabId;
-  if (!tabId && typeof chrome !== 'undefined' && chrome.tabs?.query) {
+  let windowId: number | undefined;
+  if (typeof chrome !== 'undefined' && chrome.tabs) {
     try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      tabId = tab?.id;
+      if (tabId) {
+        const tab = await chrome.tabs.get(tabId);
+        windowId = tab?.windowId;
+      } else {
+        const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        tabId = tab?.id;
+        windowId = tab?.windowId;
+      }
     } catch { /* ignore */ }
   }
 
@@ -168,11 +184,13 @@ export async function captureViewport(targetTabId?: number): Promise<string> {
       await removeSensitiveMasks(tabId);
       throw new Error(`VISION_CAPTURE_SKIPPED: ${maskResult.unmaskableReason || 'Cross-origin payment iframe detected on page'}. Vision capture is skipped while sensitive payment frames are present.`);
     }
+  } else {
+    throw new Error('VISION_CAPTURE_SKIPPED: Unable to resolve target tab for sensitive field masking.');
   }
 
   try {
     return await new Promise((resolve, reject) => {
-      chrome.tabs.captureVisibleTab({ format: 'png' }, (dataUrl) => {
+      const cb = (dataUrl: string) => {
         if (chrome.runtime.lastError) {
           reject(new Error(chrome.runtime.lastError.message));
         } else if (!dataUrl) {
@@ -180,7 +198,12 @@ export async function captureViewport(targetTabId?: number): Promise<string> {
         } else {
           resolve(dataUrl);
         }
-      });
+      };
+      if (windowId !== undefined) {
+        chrome.tabs.captureVisibleTab(windowId, { format: 'png' }, cb);
+      } else {
+        chrome.tabs.captureVisibleTab({ format: 'png' }, cb);
+      }
     });
   } finally {
     if (tabId) {

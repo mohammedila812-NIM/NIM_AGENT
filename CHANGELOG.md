@@ -2,7 +2,26 @@
 
 All notable changes to NIM Agent are documented here.
 
-## v1.6.0 — 2026-11-03
+## v1.6.0 — 2026-12-20
+
+### 💎 Liquid Glass UI, Neural Voice TTS, Productivity Features & Full-Audit Hardening
+
+- **Apple Liquid Glass UI & 4 Live Themes:** Redesigned frosted glass chrome, floating bottom 5+More Glass Dock with sliding spring pill, live theme switcher (**Aurora Emerald**, **Liquid Cyan**, **Iris Prism**, **Solar Amber**), and `prefers-reduced-transparency` / `prefers-contrast` support.
+- **Left-Corner Dynamic Island Widget:** Closed Shadow DOM floating progress capsule (`#nim-ambient-pill`) isolated from host scripts, featuring progress ring, timer, expandable 5-step peek drawer, minimize chip, momentum-snapping drag, and instant Stop button.
+- **Audio Command Mode & Free AI Neural TTS:**
+  - `isVoiceInput` detection end-to-end across Chat, protocol, background, and ReAct loop — triggers concise 1–2 sentence plain-text replies (under 40 words) and automatic read-aloud with continuous mic pause/resume.
+  - Added **Groq Orpheus (`canopylabs/orpheus-v1-english`, free tier)** & **OpenAI `tts-1`** neural speech synthesis (works simultaneously with Gemini or any text provider) plus ranked natural browser voices (`Online (Natural)` on Edge → Google/Enhanced → OS default), fixing robotic `en-IN` fallbacks and splitting sentences with natural prosody pauses.
+  - 16 kHz bandpass-filtered VAD (220–3800 Hz), 600 ms PCM pre-roll ring buffer, Whisper hallucination cleanup, `runGeneration` guard, capped utterance PCM buffer (45s), `captionRestartTimer` cleanup, and a clean non-overlapping 2-row voice bar with **Test** preview button.
+- **Unique Productivity Superpowers:** `nim` Omnibox launcher, `/` slash commands & `@tab`/`@file` context mentions, Zero-Token Live Macro Recorder (state persisted in `background.ts` + `chrome.storage.session` across sidepanel closes/navigations, with Liquid Glass masked replay modal), interactive CSV/JSON spreadsheet grid, Custom Workflow Cards, and Sentinel sound alert presets.
+- **Full-Codebase Audit Fixes & Batch B MV3 Reliability:**
+  - Enforced extension-origin checks on `HITL_RESPONSE`, `AGENT_RESUME`, `sidepanel-stream` ports, and macro control messages; tightened `BridgeConnectSchema` and `ConversationTurnSchema`.
+  - Populated `scopeDomains` from starting tab hostname, resolved live hostname for `validateSensitiveWrite`, failed closed on autonomous guards (`press_key`, `fill_form`, `act_on_element`, `watch_page_changes auto_act`), removed sub-agent HITL bypass, fixed checkbox double-toggle.
+  - Tightened CDP default ceiling to `T1` and opt-in `devtoolsEnabled !== true`; wired `expectedPayloadHash` across mutating CDP tools; added `Fetch.requestPaused` mock fulfillment; hardened `trusted_type` with live element + value classification; moved `editStyles` undo snapshot strictly after success.
+  - Enforced CostGuard & `<untrusted_external_content>` quarantine across Swarm & Sub-Agent extraction; restricted Swarm/notification URLs to `http/https`; fixed `deep-research.ts` stateful `/g` regex.
+  - Fixed incremental SSE streaming, EOF buffer flush, `reader.cancel()`, and 4xx non-retry; tightened `model-registry.ts` vision regexes; neutralized CWE-1236 CSV formulas; hardened VFS normalization/schema validation/`QuotaExceededError`, Zip-Slip protection, and Playwright export escaping.
+  - Fixed Sentinel `stopAfterChange` audio chime premature teardown & scoped selector isolation; fixed `CodingSpacePanel` infinite seed recursion & added `srcDoc` CSP; normalized `www.` in `macro-executor.ts`.
+  - Added MV3 `agentStartMutex`, `offscreen` keepalive document strictly during active runs, automatic port `onDisconnect` reconnect, task-ID step filtering, and checkpoint `originalTimestamp` + `StoredTask` pause sync.
+- **Verification:** `tsc=0`, `eslint=0`, **61/61 Vitest files (506/506 tests)**, **3/3 Playwright real-Chromium E2E tests**, `wxt build` **1.41 MB**.
 
 ### 🛡️ Phase 2 Consolidated Hardening: Sensitive-Data Guard, Memory Protection & Defense-in-Depth
 

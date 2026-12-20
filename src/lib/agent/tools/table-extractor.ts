@@ -74,8 +74,11 @@ export async function extractTableFromPage(tabId: number, selector?: string): Pr
       return { error: 'No table or structured list data found on page.' };
     }
 
-    // Generate CSV string with proper escaping
-    const escapeCsv = (val: string) => `"${val.replace(/"/g, '""')}"`;
+    // Generate CSV string with escaping + formula-injection neutralization (CWE-1236)
+    const escapeCsv = (val: string) => {
+      const safe = /^[=+\-@\t\r]/.test(val) ? `'${val}` : val;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
     const csvLines = [
       data.headers.map(escapeCsv).join(','),
       ...data.rows.map((row) => row.map(escapeCsv).join(',')),

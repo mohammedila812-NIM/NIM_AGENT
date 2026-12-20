@@ -6,11 +6,12 @@
  * redaction, size caps, and untrusted wrapping.
  */
 
-import { cdpSession } from './cdp-session';
+import { cdpSession, computePayloadHash } from './cdp-session';
 import { type DevToolsTier, getDevToolsSessionTier } from './policy';
 import { wrapUntrustedContent } from '../prompts';
 import { redactString } from '../../security/redact';
-import { isSensitiveFieldName, isDestructiveAction } from '../security-patterns';
+import { isSensitiveFieldName } from '../security-patterns';
+import { classifyFieldString, maskSensitiveValue } from '../../security/sensitive-fields';
 
 const MAX_OUTPUT_CHARS = 10_000;
 
@@ -257,28 +258,17 @@ export async function editElement(
     }
     const nodeId = nodeRes.result.nodeId;
 
-    // Capture previous state for Undo
-    const desc = await cdpSession.send<{ node: { outerHTML?: string } }>(ctx.tabId, 'DOM.describeNode', { nodeId });
-    const prevOuterHTML = desc.result?.node?.outerHTML || '';
-
-    // Snapshot undo
-    cdpSession.pushUndoSnapshot({
-      id: crypto.randomUUID(),
-      tabId: ctx.tabId,
-      timestamp: Date.now(),
-      type: 'html',
-      target: params.selector,
-      previousValue: prevOuterHTML,
-      method: 'DOM.setOuterHTML',
-    });
+    // Capture previous state for Undo using DOM.getOuterHTML (describeNode never returns outerHTML!)
+    const prevHtmlRes = await cdpSession.send<{ outerHTML?: string }>(ctx.tabId, 'DOM.getOuterHTML', { nodeId });
+    const prevOuterHTML = prevHtmlRes.result?.outerHTML || '';
 
     if (params.outerHTML !== undefined) {
       const newHtml = params.outerHTML;
-      const res = await cdpSession.send(ctx.tabId, 'DOM.setOuterHTML', {
-        nodeId,
-        outerHTML: newHtml,
-      }, {
+      const sendParams = { nodeId, outerHTML: newHtml };
+      const expectedPayloadHash = await computePayloadHash({ method: 'DOM.setOuterHTML', params: sendParams });
+      const res = await cdpSession.send(ctx.tabId, 'DOM.setOuterHTML', sendParams, {
         tier: 'T2',
+        expectedPayloadHash,
         onHITLRequired: async () => {
           if (!ctx.onHITLRequired) return false;
           return ctx.onHITLRequired(
@@ -288,16 +278,27 @@ export async function editElement(
         },
       });
       if (!res.success) return `Failed to edit element HTML: ${res.error}`;
+      // Record undo snapshot ONLY after approved edit actually succeeded
+      if (prevOuterHTML) {
+        cdpSession.pushUndoSnapshot({
+          id: crypto.randomUUID(),
+          tabId: ctx.tabId,
+          timestamp: Date.now(),
+          type: 'html',
+          target: params.selector,
+          previousValue: prevOuterHTML,
+          method: 'DOM.setOuterHTML',
+        });
+      }
       return `Successfully modified outerHTML for "${params.selector}". Runtime edit applied. Use undo_devtools_edit to revert.`;
     }
 
     if (params.attributeName && params.attributeValue !== undefined) {
-      const res = await cdpSession.send(ctx.tabId, 'DOM.setAttributeValue', {
-        nodeId,
-        name: params.attributeName,
-        value: params.attributeValue,
-      }, {
+      const sendParams = { nodeId, name: params.attributeName, value: params.attributeValue };
+      const expectedPayloadHash = await computePayloadHash({ method: 'DOM.setAttributeValue', params: sendParams });
+      const res = await cdpSession.send(ctx.tabId, 'DOM.setAttributeValue', sendParams, {
         tier: 'T2',
+        expectedPayloadHash,
         onHITLRequired: async () => {
           if (!ctx.onHITLRequired) return false;
           return ctx.onHITLRequired(
@@ -346,18 +347,7 @@ export async function editStyles(
 
     const prevCss = matched.result?.inlineStyle?.cssText || '';
 
-    // Snapshot undo
-    cdpSession.pushUndoSnapshot({
-      id: crypto.randomUUID(),
-      tabId: ctx.tabId,
-      timestamp: Date.now(),
-      type: 'style',
-      target: params.selector,
-      previousValue: prevCss,
-      method: 'CSS.setStyleTexts',
-    });
-
-    const res = await cdpSession.send(ctx.tabId, 'CSS.setStyleTexts', {
+    const sendParams = {
       edits: [
         {
           styleSheetId: matched.result?.inlineStyle?.styleSheetId,
@@ -365,8 +355,12 @@ export async function editStyles(
           text: params.cssText,
         },
       ],
-    }, {
+    };
+    const expectedPayloadHash = await computePayloadHash({ method: 'CSS.setStyleTexts', params: sendParams });
+
+    const res = await cdpSession.send(ctx.tabId, 'CSS.setStyleTexts', sendParams, {
       tier: 'T2',
+      expectedPayloadHash,
       onHITLRequired: async () => {
         if (!ctx.onHITLRequired) return false;
         return ctx.onHITLRequired(
@@ -377,6 +371,18 @@ export async function editStyles(
     });
 
     if (!res.success) return `Failed to apply styles: ${res.error}`;
+
+    // Snapshot undo ONLY after approved style edit succeeds
+    cdpSession.pushUndoSnapshot({
+      id: crypto.randomUUID(),
+      tabId: ctx.tabId,
+      timestamp: Date.now(),
+      type: 'style',
+      target: params.selector,
+      previousValue: prevCss,
+      method: 'CSS.setStyleTexts',
+    });
+
     return `Successfully applied style edit to "${params.selector}". Runtime edit applied.`;
   } catch (err) {
     return `Error editing styles: ${err}`;
@@ -395,11 +401,11 @@ export async function liveEditScript(
   try {
     await cdpSession.send(ctx.tabId, 'Debugger.enable');
 
-    const res = await cdpSession.send(ctx.tabId, 'Debugger.setScriptSource', {
-      scriptId: params.scriptId,
-      scriptSource: params.newSource,
-    }, {
+    const sendParams = { scriptId: params.scriptId, scriptSource: params.newSource };
+    const expectedPayloadHash = await computePayloadHash({ method: 'Debugger.setScriptSource', params: sendParams });
+    const res = await cdpSession.send(ctx.tabId, 'Debugger.setScriptSource', sendParams, {
       tier: 'T2',
+      expectedPayloadHash,
       onHITLRequired: async () => {
         if (!ctx.onHITLRequired) return false;
         return ctx.onHITLRequired(
@@ -426,9 +432,27 @@ export async function mockRequest(
   if (autoErr) return autoErr;
 
   try {
-    await cdpSession.send(ctx.tabId, 'Fetch.enable', {
-      patterns: [{ urlPattern: params.urlPattern, requestStage: 'Request' }],
-    }, { tier: 'T2' });
+    const sendParams = { patterns: [{ urlPattern: params.urlPattern, requestStage: 'Request' }] };
+    const expectedPayloadHash = await computePayloadHash({ method: 'Fetch.enable', params: sendParams });
+    const res = await cdpSession.send(ctx.tabId, 'Fetch.enable', sendParams, {
+      tier: 'T2',
+      expectedPayloadHash,
+      onHITLRequired: async () => {
+        if (!ctx.onHITLRequired) return false;
+        return ctx.onHITLRequired(
+          { tool: 'mock_request', urlPattern: params.urlPattern, responseCode: params.responseCode ?? 200 },
+          `DevTools T2 Network Interception:\nPattern: ${params.urlPattern}\nStatus: ${params.responseCode ?? 200}`,
+        );
+      },
+    });
+    if (!res.success) return `Failed to enable mock request: ${res.error}`;
+
+    cdpSession.registerMockRule(ctx.tabId, {
+      urlPattern: params.urlPattern,
+      responseCode: params.responseCode ?? 200,
+      responseBody: params.responseBody ?? '',
+      responseHeaders: params.responseHeaders,
+    });
 
     return `Enabled network request interception for "${params.urlPattern}". Response code: ${params.responseCode ?? 200}.`;
   } catch (err) {
@@ -446,16 +470,19 @@ export async function runInPage(
   if (autoErr) return autoErr;
 
   try {
+    const sendParams = {
+      expression: params.expression,
+      returnByValue: true,
+      awaitPromise: true,
+    };
+    const expectedPayloadHash = await computePayloadHash({ method: 'Runtime.evaluate', params: sendParams });
     const res = await cdpSession.send<{ result: { value: unknown; description?: string } }>(
       ctx.tabId,
       'Runtime.evaluate',
-      {
-        expression: params.expression,
-        returnByValue: true,
-        awaitPromise: true,
-      },
+      sendParams,
       {
         tier: 'T3',
+        expectedPayloadHash,
         onHITLRequired: async () => {
           if (!ctx.onHITLRequired) return false;
           return ctx.onHITLRequired(
@@ -483,12 +510,9 @@ export async function trustedClick(
   const autoErr = verifyAutonomousTier('T3', ctx.isAutonomous);
   if (autoErr) return autoErr;
 
-  // Check destructive action keywords
-  const isDestructive = isDestructiveAction(params.clickLabel || `click at ${params.x},${params.y}`);
-
   try {
+    // Always require HITL for native trusted mouse clicks (never trust LLM-supplied clickLabel!)
     const hitlCheck = async () => {
-      if (!isDestructive) return true;
       if (!ctx.onHITLRequired) return false;
       return ctx.onHITLRequired(
         { tool: 'trusted_click', ...params },
@@ -497,13 +521,19 @@ export async function trustedClick(
     };
 
     // Mouse Press
-    const press = await cdpSession.send(ctx.tabId, 'Input.dispatchMouseEvent', {
+    const pressParams = {
       type: 'mousePressed',
       x: params.x,
       y: params.y,
       button: 'left',
       clickCount: 1,
-    }, { tier: 'T3', onHITLRequired: hitlCheck });
+    };
+    const expectedPayloadHash = await computePayloadHash({ method: 'Input.dispatchMouseEvent', params: pressParams });
+    const press = await cdpSession.send(ctx.tabId, 'Input.dispatchMouseEvent', pressParams, {
+      tier: 'T3',
+      expectedPayloadHash,
+      onHITLRequired: hitlCheck,
+    });
     if (!press.success) return `Failed mouse click press: ${press.error}`;
 
     // Mouse Release
@@ -530,21 +560,51 @@ export async function trustedType(
   const autoErr = verifyAutonomousTier('T3', ctx.isAutonomous);
   if (autoErr) return autoErr;
 
-  // Refuse sensitive field typing
-  if (params.fieldName && isSensitiveFieldName(params.fieldName)) {
+  // Refuse sensitive field typing (check explicit fieldName, text content pattern, AND live activeElement)
+  const classification = classifyFieldString(params.fieldName ?? '', params.text);
+  if ((params.fieldName && isSensitiveFieldName(params.fieldName)) || classification.isSensitive) {
     return 'SECURITY_BLOCKED: Refusing to auto-type into a sensitive credential or payment field.';
   }
 
+  // Also inspect currently focused DOM element for sensitive attributes
   try {
-    const res = await cdpSession.send(ctx.tabId, 'Input.insertText', {
-      text: params.text,
-    }, {
+    if (typeof chrome !== 'undefined' && chrome.scripting?.executeScript) {
+      const checkRes = await chrome.scripting.executeScript({
+        target: { tabId: ctx.tabId },
+        func: () => {
+          const el = document.activeElement as HTMLInputElement | null;
+          if (!el) return '';
+          return [
+            el.type || '',
+            el.name || '',
+            el.id || '',
+            el.placeholder || '',
+            el.getAttribute('aria-label') || '',
+            el.getAttribute('autocomplete') || '',
+          ].join(' ');
+        },
+      });
+      const activeDesc = checkRes?.[0]?.result ?? '';
+      if (activeDesc && (isSensitiveFieldName(activeDesc) || classifyFieldString(activeDesc, params.text).isSensitive)) {
+        return 'SECURITY_BLOCKED: Refusing to auto-type into a sensitive credential or payment field.';
+      }
+    }
+  } catch {
+    // Active element check best-effort; still guarded by explicit HITL below
+  }
+
+  try {
+    const safeDisplay = classification.isSensitive ? maskSensitiveValue(params.text, classification.fieldClass) : params.text;
+    const sendParams = { text: params.text };
+    const expectedPayloadHash = await computePayloadHash({ method: 'Input.insertText', params: sendParams });
+    const res = await cdpSession.send(ctx.tabId, 'Input.insertText', sendParams, {
       tier: 'T3',
+      expectedPayloadHash,
       onHITLRequired: async () => {
         if (!ctx.onHITLRequired) return false;
         return ctx.onHITLRequired(
-          { tool: 'trusted_type', text: params.text, fieldName: params.fieldName },
-          `Trusted native keyboard input into ${params.fieldName || 'field'}: "${params.text}"`,
+          { tool: 'trusted_type', text: safeDisplay, fieldName: params.fieldName },
+          `Trusted native keyboard input into ${params.fieldName || 'field'}: "${safeDisplay}"`,
         );
       },
     });

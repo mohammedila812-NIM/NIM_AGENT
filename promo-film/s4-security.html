@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NIM Agent — Security-First Engineering</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  .layout {
+    position: absolute;
+    inset: 120px 96px 96px;
+    display: grid;
+    grid-template-columns: 0.92fr 1.08fr;
+    gap: 58px;
+    align-items: center;
+    z-index: 10;
+  }
+  .left { display: flex; flex-direction: column; gap: 26px; }
+  .stat-pill {
+    margin-top: 14px;
+    border-radius: 24px;
+    padding: 26px 32px;
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(6, 182, 212, 0.12));
+    border: 1px solid rgba(52, 211, 153, 0.45);
+    display: inline-flex;
+    flex-direction: column;
+    gap: 6px;
+    width: fit-content;
+  }
+  .stat-num {
+    font-size: 52px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    color: #ecfdf5;
+  }
+  .stat-lbl {
+    font-family: var(--font-mono);
+    font-size: 18px;
+    letter-spacing: 0.1em;
+    color: var(--emerald-bright);
+    text-transform: uppercase;
+  }
+  .rows {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .sec-row {
+    border-radius: 24px;
+    padding: 26px 30px;
+    display: flex;
+    align-items: center;
+    gap: 22px;
+  }
+  .check {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    background: rgba(16, 185, 129, 0.18);
+    border: 1px solid rgba(52, 211, 153, 0.5);
+    color: #34d399;
+    display: grid;
+    place-items: center;
+    font-size: 26px;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+  .row-title { font-size: 29px; font-weight: 700; color: var(--ink); }
+  .row-sub { font-size: 20px; color: var(--ink-muted); margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="bg-grid"></div>
+  <div class="orb orb-emerald" id="orb1" style="width:620px;height:620px;left:120px;top:180px;"></div>
+  <div class="orb orb-cyan" id="orb2" style="width:540px;height:540px;right:140px;bottom:100px;"></div>
+  <div id="particles"></div>
+
+  <div class="chrome-top">
+    <div class="brand-mark"><img src="assets/logo.jpg" alt=""><span>NIM AGENT</span></div>
+    <div class="brand-ver">SECURITY · VERIFIED</div>
+  </div>
+
+  <div class="layout">
+    <div class="left">
+      <div class="eyebrow" id="eye"><span class="eyebrow-bar"></span>Hardened by Default</div>
+      <h2 class="headline grad-text" id="head">Fail-closed.<br>Every single layer.</h2>
+      <p class="subhead" id="sub">Zero telemetry, zero silent overrides, and strict local privacy boundaries.</p>
+
+      <div class="stat-pill" id="stat">
+        <div class="stat-num" id="statNum">61/61 Files · 506 Tests</div>
+        <div class="stat-lbl">Vitest Green · 3/3 Playwright E2E</div>
+      </div>
+    </div>
+
+    <div class="rows">
+      <div class="glass sec-row" id="r0">
+        <div class="check">✓</div>
+        <div>
+          <div class="row-title">Payment Guard + Value Provenance</div>
+          <div class="row-sub">Masked HITL approvals &amp; double confirmation for external sources</div>
+        </div>
+      </div>
+      <div class="glass sec-row" id="r1">
+        <div class="check">✓</div>
+        <div>
+          <div class="row-title">CDP Tiers T0–T3 + Payload Hash Binding</div>
+          <div class="row-sub">Single chokepoint, opt-in toggle &amp; TOCTOU tamper detection</div>
+        </div>
+      </div>
+      <div class="glass sec-row" id="r2">
+        <div class="check">✓</div>
+        <div>
+          <div class="row-title">XML Prompt-Injection Quarantine</div>
+          <div class="row-sub">System-channel isolation &amp; passive extraction OFF by default</div>
+        </div>
+      </div>
+      <div class="glass sec-row" id="r3">
+        <div class="check">✓</div>
+        <div>
+          <div class="row-title">Universal Incognito Hard Stop</div>
+          <div class="row-sub">Zero writes to storage, IndexedDB, logs or checkpoints in incognito</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="shot-index">04 / 05</div>
+  <div class="film-progress-track"><div class="film-progress-fill" id="prog"></div></div>
+  <div class="vignette"></div>
+</div>
+
+<script type="module">
+import { seg, buildParticles, updateParticles, updateProgress, applyReveal } from "./film-utils.js";
+
+const particles = buildParticles(document.getElementById("particles"), 20, 47);
+const eye = document.getElementById("eye");
+const head = document.getElementById("head");
+const sub = document.getElementById("sub");
+const stat = document.getElementById("stat");
+const prog = document.getElementById("prog");
+const rows = [0,1,2,3].map((i) => document.getElementById(`r${i}`));
+
+window.film = {
+  duration: 4.5,
+  ready: Promise.all([document.fonts.ready]),
+  frame(t) {
+    updateParticles(particles, t);
+    updateProgress(prog, 15.5, t, 24);
+
+    applyReveal(eye, seg(t, 0.05, 0.5), { yFrom: 18 });
+    applyReveal(head, seg(t, 0.16, 0.65), { yFrom: 38 });
+    applyReveal(sub, seg(t, 0.42, 0.6), { yFrom: 22 });
+    applyReveal(stat, seg(t, 0.72, 0.7), { yFrom: 28, scaleFrom: 0.94 });
+
+    rows.forEach((row, i) => {
+      applyReveal(row, seg(t, 0.48 + i * 0.24, 0.68), { yFrom: 36, scaleFrom: 0.95 });
+    });
+  },
+};
+</script>
+</body>
+</html>

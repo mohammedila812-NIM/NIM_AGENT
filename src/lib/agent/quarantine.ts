@@ -158,7 +158,8 @@ export async function sanitizeWithQuarantine(
       keyFacts: [],
       links: [],
       formFields: [],
-      injectionDetected: false,
+      injectionDetected: true,
+      injectionDetails: 'Quarantine scanner returned unparseable output — content withheld.',
     };
   }
 
@@ -190,8 +191,9 @@ export async function processUntrustedPageContent(
   const hasRiskPatterns = options?.forceQuarantineScan || containsHighRiskInjectionPatterns(rawContent);
 
   if (hasRiskPatterns) {
-    const summary = await sanitizeWithQuarantine(rawContent, sourceUrl, config, modelId);
-    const fenced = wrapUntrustedContent(rawContent, sourceUrl);
+    const inspected = rawContent.slice(0, 8000);
+    const summary = await sanitizeWithQuarantine(inspected, sourceUrl, config, modelId);
+    const fenced = wrapUntrustedContent(inspected, sourceUrl);
     return {
       content: fenced,
       sourceUrl,

@@ -24,7 +24,7 @@ export async function extractStructuredData(
 ): Promise<ExtractedDataResult> {
   const results = await chrome.scripting.executeScript({
     target: { tabId },
-    func: (fields: string[], containerSel?: string, maxItemsArg?: number | string | string[]) => {
+    func: (fields: string[], containerSel: string | null, maxItemsArg?: number | string | string[]) => {
       const maxItems = typeof maxItemsArg === 'number' ? maxItemsArg : 25;
       const records: Array<Record<string, string>> = [];
 
@@ -81,7 +81,7 @@ export async function extractStructuredData(
 
       return records;
     },
-    args: [options.fields, options.containerSelector, options.maxItems ?? 25],
+    args: [options.fields, options.containerSelector ?? null, options.maxItems ?? 25],
   });
 
   const rawRecords = results[0]?.result ?? [];

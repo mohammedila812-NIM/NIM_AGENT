@@ -44,4 +44,30 @@ describe('Watch Engine & Tools', () => {
       expect(await listWatches()).toHaveLength(0);
     }
   });
+
+  it('persists withSound / soundOnMatch preference cleanly', async () => {
+    const outMuted = await executeCreateWatch({
+      name: 'Silent Monitor',
+      url: 'https://example.com/status',
+      intervalMinutes: 10,
+      withSound: false,
+    });
+    expect(outMuted).toContain('Muted (visual only)');
+
+    const watches = await listWatches();
+    const silent = watches.find((w) => w.name === 'Silent Monitor');
+    expect(silent?.soundOnMatch).toBe(false);
+    if (silent) await executeDeleteWatch(silent.watchId);
+
+    const outLoud = await executeCreateWatch({
+      name: 'Loud Monitor',
+      url: 'https://example.com/alerts',
+      intervalSeconds: 30,
+      withSound: true,
+    });
+    expect(outLoud).toContain('Enabled (audio chime)');
+    const loud = (await listWatches()).find((w) => w.name === 'Loud Monitor');
+    expect(loud?.soundOnMatch).toBe(true);
+    if (loud) await executeDeleteWatch(loud.watchId);
+  });
 });

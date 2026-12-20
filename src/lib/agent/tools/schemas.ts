@@ -172,6 +172,7 @@ export const CreateWatchSchema = z.object({
   // If both are provided, intervalSeconds takes precedence.
   intervalSeconds: z.number().positive().max(86400).optional(),
   intervalMinutes: z.number().positive().max(1440).optional(),
+  withSound: z.boolean().optional(),
 });
 
 export const ListWatchesSchema = z.object({
@@ -293,6 +294,7 @@ export const WatchPageChangesSchema = z.object({
   allowSending: z.boolean().optional(),
   stopAfterChange: z.boolean().optional(),
   timeoutSeconds: z.number().int().min(5).max(86400).optional(),
+  withSound: z.boolean().optional(),
 });
 
 export const InspectElementSchema = z.object({

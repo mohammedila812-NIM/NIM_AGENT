@@ -12,8 +12,13 @@ export function onPort(name: AllowedPort, handler: PortHandler): void {
   handlers.set(name, handler);
 }
 
+let initialized = false;
+
 /** Call this once in background.ts to wire up the listener with strict sender validation. */
 export function initPortManager(): void {
+  if (initialized) return;
+  initialized = true;
+
   chrome.runtime.onConnect.addListener((port) => {
     // SECURITY: Only accept connections from our own extension context
     if (port.sender?.id !== chrome.runtime.id) {
@@ -33,9 +38,21 @@ export function initPortManager(): void {
       return;
     }
 
+    // Sidepanel stream port must come strictly from an extension page origin (not a content script)
+    if (port.name === 'sidepanel-stream') {
+      const extPrefix = chrome.runtime.getURL('');
+      if (!port.sender?.url || !port.sender.url.startsWith(extPrefix)) {
+        console.warn('[PortManager] Rejected sidepanel-stream port from non-extension origin:', port.sender?.url);
+        port.disconnect();
+        return;
+      }
+    }
+
     const handler = handlers.get(port.name as AllowedPort);
     if (handler) {
       handler(port);
+    } else {
+      port.disconnect();
     }
   });
 }

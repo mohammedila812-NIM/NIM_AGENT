@@ -5,15 +5,18 @@ import {
   ArrowUpDown, Camera, Loader2, ChevronDown, ChevronRight,
   Zap, Layers, Table, ExternalLink, Sparkles, List, Clock, History, CheckSquare,
   Download, Code2, Bookmark, Bell, Eye, EyeOff, PlayCircle, Database, FolderPlus, FileCode,
-  Brain, Network, Share2, PlusCircle, Settings, AlertTriangle, Cpu, BellRing,
+  Brain, Network, Share2, PlusCircle, Settings, AlertTriangle, BellRing,
   Mic, MicOff, Volume2, VolumeX, Bot, RotateCcw,
 } from 'lucide-react';
 import { MarkdownMessage } from './MarkdownMessage';
 import { inferVisionSupport, formatEstimatedCost } from '../../../lib/llm/model-registry';
-import { VoiceDictation, AudioBriefing, VoiceRecorder, transcribeAudio } from '../../../lib/voice/speech';
+import { VoiceDictation, AudioBriefing, AI_TTS_PRESETS, ContinuousVoiceListener, transcribeAudio, type VoiceActivityState } from '../../../lib/voice/speech';
 import { cancelSpecialist, rollbackSpecialistEdits } from '../../../lib/agent/specialist/tools';
 import { isTabIncognito } from '../../../lib/security/incognito';
-import { hasSensitiveUserValues } from '../../../lib/security/redact';
+import { hasSensitiveUserValues, redactObject, redactSensitiveText } from '../../../lib/security/redact';
+import { listCustomCards, saveCustomCard, deleteCustomCard, type CustomPromptCard } from '../../../lib/storage/custom-cards';
+import { filterSlashCommands, resolveSlashInput, expandContextMentions, type TabCandidate } from '../../../lib/agent/chat-mentions';
+import { vfs, type VFSFile } from '../../../lib/workspace/vfs';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -35,7 +38,7 @@ export interface AgentStep {
 
 interface ChatPanelProps {
   activeTaskId: string | null;
-  onStartTask: (instruction: string, visionOptIn: boolean) => void;
+  onStartTask: (instruction: string, visionOptIn: boolean, explicitTabId?: number, isVoiceInput?: boolean) => void;
   onStopTask: () => void;
   messages: ChatMessageItem[];
   agentSteps: AgentStep[];
@@ -43,7 +46,10 @@ interface ChatPanelProps {
   hitlDetail: string | null;
   onHITLResponse: (approved: boolean, doubleConfirmed?: boolean) => void;
   costState: { taskTokens: number; todayTokens: number; todayCostUsd: number };
+  autoSpeakRequest?: { msgId: string; text: string } | null;
+  onAutoSpeakHandled?: () => void;
   onOpenSettings?: () => void;
+  onClearChat?: () => void;
 }
 
 // ── Tool icon + label map ─────────────────────────────────────────────────────
@@ -162,35 +168,35 @@ const AgentStepCard: React.FC<{ step: AgentStep; index: number }> = ({ step, ind
     >
       {/* Timeline dot */}
       <div className="flex flex-col items-center shrink-0 mt-1">
-        <div className={`w-6 h-6 rounded-full flex items-center justify-center border ${
+        <div className={`w-6 h-6 rounded-full flex items-center justify-center border shadow-sm ${
           step.status === 'running'
-            ? 'border-brand-500/60 bg-brand-950/60'
+            ? 'border-sky-400/70 bg-sky-500/20 shadow-sky-500/30'
             : step.status === 'done'
-            ? 'border-emerald-500/50 bg-emerald-950/40'
-            : 'border-rose-500/50 bg-rose-950/40'
+            ? 'border-emerald-400/60 bg-emerald-500/18 shadow-emerald-500/25'
+            : 'border-rose-400/70 bg-rose-500/20 shadow-rose-500/25'
         }`}>
           {step.status === 'running' ? (
-            <Loader2 className="w-3 h-3 animate-spin text-brand-400" />
+            <Loader2 className="w-3 h-3 animate-spin text-sky-300" />
           ) : step.status === 'done' ? (
-            <Check className="w-3 h-3 text-emerald-400" />
+            <Check className="w-3 h-3 text-emerald-300" />
           ) : (
-            <X className="w-3 h-3 text-rose-400" />
+            <X className="w-3 h-3 text-rose-300" />
           )}
         </div>
-        {/* Connecting line */}
-        <div className="w-px flex-1 bg-slate-800 mt-1 min-h-[8px]" />
+        {/* Connecting luminous spine */}
+        <div className="w-px flex-1 bg-gradient-to-b from-white/20 to-white/5 mt-1 min-h-[10px]" />
       </div>
 
-      {/* Card body */}
-      <div className={`flex-1 mb-1.5 rounded-xl border text-xs overflow-hidden ${
+      {/* Glass step card */}
+      <div className={`flex-1 mb-1.5 rounded-2xl text-xs overflow-hidden nim-glass-card ${
         step.status === 'running'
-          ? 'border-brand-700/40 bg-slate-900/80'
+          ? '!border-sky-400/40'
           : step.status === 'done'
-          ? 'border-emerald-800/30 bg-slate-900/60'
-          : 'border-rose-800/40 bg-rose-950/20'
+          ? '!border-white/[0.11]'
+          : '!border-rose-400/45'
       }`}>
         <button
-          className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-slate-800/30 transition"
+          className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-white/[0.05] nim-pressable"
           onClick={() => hasDetails && setExpanded(e => !e)}
           disabled={!hasDetails}
         >
@@ -222,14 +228,14 @@ const AgentStepCard: React.FC<{ step: AgentStep; index: number }> = ({ step, ind
               <div>
                 <p className="text-[10px] text-slate-500 font-semibold uppercase tracking-wide mb-0.5">Arguments</p>
                 <pre className="text-slate-400 font-mono text-[10px] bg-slate-950/60 rounded p-1.5 overflow-x-auto whitespace-pre-wrap break-all">
-                  {JSON.stringify(step.args, null, 2)}
+                  {JSON.stringify(redactObject(step.args), null, 2)}
                 </pre>
               </div>
             )}
             {step.result && (
               <div>
                 <p className="text-[10px] text-slate-500 font-semibold uppercase tracking-wide mb-0.5">Result</p>
-                <p className="text-slate-400 leading-relaxed line-clamp-3">{step.result}</p>
+                <p className="text-slate-400 leading-relaxed line-clamp-3">{redactSensitiveText(step.result)}</p>
               </div>
             )}
           </div>
@@ -486,29 +492,143 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   hitlDetail,
   onHITLResponse,
   costState,
+  autoSpeakRequest,
+  onAutoSpeakHandled,
   onOpenSettings,
+  onClearChat,
 }) => {
   const [input, setInput] = useState('');
   const [visionOptIn, setVisionOptIn] = useState(false);
   const [activeProvider, setActiveProvider] = useState<string>('nim-cloud');
   const [activeModel, setActiveModel] = useState<string>('meta/llama-3.2-11b-vision-instruct');
   const [hasKey, setHasKey] = useState<boolean>(true);
-  const [isListening, setIsListening] = useState(false);
-  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [voiceState, setVoiceState] = useState<VoiceActivityState>('idle');
+  const [continuousEnabled, setContinuousEnabled] = useState(false);
+  const [autoSendVoice, setAutoSendVoice] = useState(true);
+  const [voiceLang, setVoiceLang] = useState<string>('auto');
+  const [voiceSilenceMs, setVoiceSilenceMs] = useState<number>(1200);
+  const [ttsVoiceName, setTtsVoiceName] = useState<string>('auto');
+  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [voiceLevel, setVoiceLevel] = useState(0);
   const [micStatus, setMicStatus] = useState<string | null>(null);
   const [interimText, setInterimText] = useState<string>('');
   const [isIncognito, setIsIncognito] = useState(false);
   const [doubleConfirmed, setDoubleConfirmed] = useState(false);
   const [hasSeenSensitiveNotice, setHasSeenSensitiveNotice] = useState<boolean>(true);
   const [showSensitiveNotice, setShowSensitiveNotice] = useState<boolean>(false);
+  const [customCards, setCustomCards] = useState<CustomPromptCard[]>([]);
+  const [showSaveCardForm, setShowSaveCardForm] = useState(false);
+  const [newCardTitle, setNewCardTitle] = useState('');
+  const [newCardBadge, setNewCardBadge] = useState('Workflow');
+  const [cardNotice, setCardNotice] = useState<string | null>(null);
+  const [showMentionPicker, setShowMentionPicker] = useState(false);
+  const [mentionTabs, setMentionTabs] = useState<TabCandidate[]>([]);
+  const [mentionFiles, setMentionFiles] = useState<VFSFile[]>([]);
+  const [isExpandingMentions, setIsExpandingMentions] = useState(false);
+
+  const isListening = voiceState === 'listening' || voiceState === 'speaking';
+  const isTranscribing = voiceState === 'processing';
+  const isRunning = taskStatus === 'running' || taskStatus === 'hitl_waiting' || taskStatus === 'plan_preview';
+
+  const latestPropsRef = useRef({
+    activeProvider,
+    activeModel,
+    visionOptIn,
+    autoSendVoice,
+    voiceLang,
+    voiceSilenceMs,
+    isRunning,
+    speakingMsgId: null as string | null,
+    hasSeenSensitiveNotice,
+    activeTaskId,
+    input,
+    onStartTask,
+  });
 
   useEffect(() => {
     if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-      chrome.storage.local.get('hasSeenSensitiveNotice').then((res) => {
+      chrome.storage.local.get(['hasSeenSensitiveNotice', 'voiceLang', 'voiceSilenceMs', 'ttsVoiceName']).then((res) => {
         setHasSeenSensitiveNotice(!!res.hasSeenSensitiveNotice);
+        if (typeof res.voiceLang === 'string' && res.voiceLang) {
+          setVoiceLang(res.voiceLang);
+        }
+        if (typeof res.voiceSilenceMs === 'number' && res.voiceSilenceMs >= 600 && res.voiceSilenceMs <= 3500) {
+          setVoiceSilenceMs(res.voiceSilenceMs);
+        }
+        if (typeof res.ttsVoiceName === 'string' && res.ttsVoiceName) {
+          setTtsVoiceName(res.ttsVoiceName);
+          try { window.localStorage?.setItem('nim_tts_voice_name', res.ttsVoiceName); } catch { /* ignore */ }
+        }
       }).catch(() => {});
     }
+    void listCustomCards().then(setCustomCards).catch(() => {});
   }, []);
+
+  // Warm up and rank free browser neural/natural voices (re-rank when browser loads voices async)
+  useEffect(() => {
+    AudioBriefing.preloadVoices();
+    const refreshVoices = () => {
+      setAvailableVoices(AudioBriefing.listRankedVoices(voiceLang === 'auto' ? 'en-US' : voiceLang).slice(0, 12));
+    };
+    refreshVoices();
+    if (AudioBriefing.isSupported() && typeof window.speechSynthesis.addEventListener === 'function') {
+      window.speechSynthesis.addEventListener('voiceschanged', refreshVoices);
+      return () => {
+        window.speechSynthesis.removeEventListener('voiceschanged', refreshVoices);
+      };
+    }
+  }, [voiceLang]);
+
+  const refreshMentionCandidates = async () => {
+    try {
+      if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
+        const tabs = await chrome.tabs.query({});
+        setMentionTabs(
+          tabs
+            .filter((t): t is chrome.tabs.Tab & { id: number } =>
+              typeof t.id === 'number' &&
+              !!t.url &&
+              /^https?:\/\//i.test(t.url) &&
+              (isIncognito || !t.incognito),
+            )
+            .slice(0, 12)
+            .map((t) => ({ id: t.id, title: t.title || t.url || `Tab ${t.id}`, url: t.url || '' })),
+        );
+      }
+    } catch {
+      setMentionTabs([]);
+    }
+    try {
+      await vfs.init();
+      const all = await vfs.listFiles('/', true);
+      setMentionFiles(all.filter((f) => !f.parentDir.startsWith('/trash')).slice(0, 15));
+    } catch {
+      setMentionFiles([]);
+    }
+  };
+
+  const handleSaveCustomCard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await saveCustomCard({
+      title: newCardTitle,
+      prompt: input,
+      badge: newCardBadge,
+    });
+    if (!res.saved) {
+      setCardNotice(res.blockedReason || 'Could not save card.');
+      setTimeout(() => setCardNotice(null), 3000);
+      return;
+    }
+    setCustomCards(await listCustomCards());
+    setNewCardTitle('');
+    setShowSaveCardForm(false);
+    setCardNotice('Saved custom workflow card!');
+    setTimeout(() => setCardNotice(null), 2500);
+  };
+
+  const handleDeleteCustomCard = async (id: string) => {
+    setCustomCards(await deleteCustomCard(id));
+  };
 
   useEffect(() => {
     setDoubleConfirmed(false);
@@ -529,10 +649,77 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       return () => chrome.tabs.onActivated.removeListener(checkIncog);
     }
   }, []);
+
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
-  const dictationRef = useRef<VoiceDictation>(new VoiceDictation());
-  const recorderRef = useRef<VoiceRecorder>(new VoiceRecorder());
+  const continuousListenerRef = useRef<ContinuousVoiceListener>(new ContinuousVoiceListener());
+  const continuousIntentRef = useRef(false);
+  const dictatedInputRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Automatically read aloud final response when the command came from audio input
+  useEffect(() => {
+    if (!autoSpeakRequest) return;
+    const { msgId, text } = autoSpeakRequest;
+    onAutoSpeakHandled?.();
+    if (!text.trim()) return;
+    setSpeakingMsgId(msgId);
+    void AudioBriefing.speakSmart(text, {
+      lang: voiceLang === 'auto' ? 'en-US' : voiceLang,
+      voiceName: ttsVoiceName,
+      rate: 1.0,
+      onEnd: () => setSpeakingMsgId((prev) => (prev === msgId ? null : prev)),
+      onError: () => setSpeakingMsgId((prev) => (prev === msgId ? null : prev)),
+    }).then((engine) => {
+      if (engine === 'none') {
+        setSpeakingMsgId((prev) => (prev === msgId ? null : prev));
+      }
+    });
+  }, [autoSpeakRequest, onAutoSpeakHandled, voiceLang, ttsVoiceName]);
+
+  latestPropsRef.current = {
+    activeProvider,
+    activeModel,
+    visionOptIn,
+    autoSendVoice,
+    voiceLang,
+    voiceSilenceMs,
+    isRunning,
+    speakingMsgId,
+    hasSeenSensitiveNotice,
+    activeTaskId,
+    input,
+    onStartTask,
+  };
+
+  // Cleanup microphone listener on panel unmount
+  useEffect(() => {
+    return () => {
+      continuousIntentRef.current = false;
+      continuousListenerRef.current.stop();
+    };
+  }, []);
+
+  // Automatically pause listening when a task starts or TTS speaks, and re-start listening when complete
+  useEffect(() => {
+    const listener = continuousListenerRef.current;
+    if (!continuousIntentRef.current || !listener.isActive()) return;
+
+    if (isRunning || speakingMsgId !== null) {
+      listener.pause();
+    } else {
+      const resumeTimer = setTimeout(() => {
+        if (
+          continuousIntentRef.current &&
+          listener.isActive() &&
+          !latestPropsRef.current.isRunning &&
+          latestPropsRef.current.speakingMsgId === null
+        ) {
+          void listener.resume();
+        }
+      }, 450);
+      return () => clearTimeout(resumeTimer);
+    }
+  }, [isRunning, speakingMsgId]);
 
   const openMicPermissionTab = () => {
     if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
@@ -543,74 +730,103 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   };
 
   const toggleListening = async () => {
-    if (isListening) {
-      setIsListening(false);
-      dictationRef.current.stop();
-      setIsTranscribing(true);
-      setMicStatus('Transcribing voice with AI Whisper...');
-
-      try {
-        const audioBlob = await recorderRef.current.stop();
-        if (audioBlob && audioBlob.size > 1000) {
-          const keyData = await chrome.storage.local.get([`keys:${activeProvider}`, 'customBaseUrl']);
-          const k = keyData[`keys:${activeProvider}`] as { llmApiKey?: string } | undefined;
-          const apiKey = k?.llmApiKey || '';
-          const customBaseUrl = keyData.customBaseUrl as string | undefined;
-
-          const text = await transcribeAudio(audioBlob, activeProvider, apiKey, customBaseUrl);
-          if (text) {
-            setInput((prev) => (prev ? `${prev} ${text}` : text));
-          }
-        }
-      } catch (err) {
-        setMicStatus(err instanceof Error ? err.message : String(err));
-        setTimeout(() => setMicStatus(null), 5000);
-      } finally {
-        setIsTranscribing(false);
-        setMicStatus(null);
-        setInterimText('');
-      }
-    } else {
-      setMicStatus('Checking microphone access...');
-      // 1. Prime / test microphone stream first
-      const hasAccess = await VoiceDictation.primeMicrophone();
-      if (!hasAccess) {
-        setIsListening(false);
-        setMicStatus('Microphone permission required.');
-        openMicPermissionTab();
-        return;
-      }
-
+    const listener = continuousListenerRef.current;
+    if (continuousIntentRef.current || listener.isActive()) {
+      continuousIntentRef.current = false;
+      setContinuousEnabled(false);
+      listener.stop();
       setMicStatus(null);
-      try {
-        await recorderRef.current.start();
-        setIsListening(true);
-        setMicStatus('🎙️ Recording voice... Click Mic again or Enter when finished.');
+      setInterimText('');
+      return;
+    }
 
-        // Live preview via webkitSpeechRecognition if available (ignore network drops)
-        dictationRef.current.start({
-          onResult: (transcript, isFinal) => {
-            if (isFinal) {
-              setInterimText('');
-            } else {
-              setInterimText(transcript);
-            }
-          },
-          onError: (err) => {
-            // Google's speech API throws 'network' in chrome-extension:// origins;
-            // Whisper VoiceRecorder handles transcription reliably upon stop.
-            if (err === 'network') {
+    setMicStatus('Checking microphone access...');
+    const hasAccess = await VoiceDictation.primeMicrophone();
+    if (!hasAccess) {
+      setVoiceState('idle');
+      setContinuousEnabled(false);
+      setMicStatus('Microphone permission required.');
+      openMicPermissionTab();
+      return;
+    }
+
+    setMicStatus(null);
+    continuousIntentRef.current = true;
+    setContinuousEnabled(true);
+
+    const started = await listener.start({
+      lang: voiceLang,
+      speechThreshold: 0.018,
+      speechStartHoldMs: 140,
+      silenceEndMs: voiceSilenceMs,
+      minSpeechDurationMs: 320,
+      onStateChange: (nextState) => {
+        setVoiceState(nextState);
+      },
+      onLevel: (rms) => {
+        setVoiceLevel(rms);
+      },
+      onInterimTranscript: (txt) => {
+        setInterimText(txt);
+      },
+      onUtterance: async (audioBlob, fallbackTranscript) => {
+        const cur = latestPropsRef.current;
+        let text = '';
+
+        if (audioBlob && audioBlob.size > 400) {
+          try {
+            const keyData = await chrome.storage.local.get([`keys:${cur.activeProvider}`, 'customBaseUrl']);
+            const k = keyData[`keys:${cur.activeProvider}`] as { llmApiKey?: string } | undefined;
+            const apiKey = k?.llmApiKey || '';
+            const customBaseUrl = keyData.customBaseUrl as string | undefined;
+            text = await transcribeAudio(audioBlob, cur.activeProvider, apiKey, customBaseUrl, {
+              language: cur.voiceLang,
+              timeoutMs: 15_000,
+            });
+          } catch (err) {
+            if (!fallbackTranscript) {
+              setMicStatus(err instanceof Error ? err.message : String(err));
+              setTimeout(() => setMicStatus(null), 5000);
               return;
             }
-          },
-          onEnd: () => {
-            // keep recording active until user clicks mic again
-          },
-        });
-      } catch (err) {
-        setIsListening(false);
-        setMicStatus(`Microphone error: ${err instanceof Error ? err.message : String(err)}`);
-      }
+          }
+        }
+
+        if (!text && fallbackTranscript) {
+          text = fallbackTranscript;
+        }
+
+        const clean = text.trim();
+        if (!clean) return;
+
+        if (cur.autoSendVoice && !cur.activeTaskId && !cur.isRunning) {
+          const combined = cur.input.trim() ? `${cur.input.trim()} ${clean}` : clean;
+          setInput('');
+          if (hasSensitiveUserValues(combined) && !cur.hasSeenSensitiveNotice) {
+            setShowSensitiveNotice(true);
+            setHasSeenSensitiveNotice(true);
+            if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+              void chrome.storage.local.set({ hasSeenSensitiveNotice: true }).catch(() => {});
+            }
+          }
+          const supportsVis = inferVisionSupport(cur.activeModel);
+          dictatedInputRef.current = false;
+          cur.onStartTask(combined, supportsVis ? cur.visionOptIn : false, undefined, true);
+        } else {
+          dictatedInputRef.current = true;
+          setInput((prev) => (prev ? `${prev} ${clean}` : clean));
+        }
+      },
+      onError: (err) => {
+        setMicStatus(`Microphone error: ${err}`);
+        continuousIntentRef.current = false;
+        setContinuousEnabled(false);
+      },
+    });
+
+    if (!started) {
+      continuousIntentRef.current = false;
+      setContinuousEnabled(false);
     }
   };
 
@@ -620,7 +836,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       setSpeakingMsgId(null);
     } else {
       setSpeakingMsgId(msgId);
-      AudioBriefing.speak(text, {
+      void AudioBriefing.speakSmart(text, {
+        lang: voiceLang === 'auto' ? 'en-US' : voiceLang,
+        voiceName: ttsVoiceName,
+        rate: 1.0,
         onEnd: () => setSpeakingMsgId(null),
         onError: () => setSpeakingMsgId(null),
       });
@@ -631,7 +850,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     const updateActiveInfo = async () => {
       const data = await chrome.storage.local.get(['activeProviderId', 'selectedModelId']);
       const pId = (data.activeProviderId as string) || 'nim-cloud';
-      const mId = (data.selectedModelId as string) || 'meta/llama-3.3-70b-instruct';
+      const mId = (data.selectedModelId as string) || 'meta/llama-3.2-11b-vision-instruct';
       setActiveProvider(pId);
       setActiveModel(mId);
 
@@ -660,10 +879,28 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
   const modelSupportsVision = inferVisionSupport(activeModel);
 
-  const handleSend = (e: React.FormEvent) => {
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim() || activeTaskId) return;
-    const userMsg = input.trim();
+    if (!input.trim() || activeTaskId || isExpandingMentions) return;
+    const rawMsg = input.trim();
+
+    const slashResolved = resolveSlashInput(rawMsg);
+    if (slashResolved.isClear) {
+      setInput('');
+      onClearChat?.();
+      return;
+    }
+
+    let userMsg = slashResolved.text;
+    if (userMsg.includes('@tab[') || userMsg.includes('@file[')) {
+      setIsExpandingMentions(true);
+      try {
+        userMsg = await expandContextMentions(userMsg);
+      } finally {
+        setIsExpandingMentions(false);
+      }
+    }
+
     if (hasSensitiveUserValues(userMsg) && !hasSeenSensitiveNotice) {
       setShowSensitiveNotice(true);
       setHasSeenSensitiveNotice(true);
@@ -671,19 +908,20 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         void chrome.storage.local.set({ hasSeenSensitiveNotice: true }).catch(() => {});
       }
     }
+    const fromVoice = dictatedInputRef.current;
+    dictatedInputRef.current = false;
+    setShowMentionPicker(false);
     setInput('');
-    onStartTask(userMsg, modelSupportsVision ? visionOptIn : false);
+    onStartTask(userMsg, modelSupportsVision ? visionOptIn : false, undefined, fromVoice);
   };
 
-  const isRunning = taskStatus === 'running' || taskStatus === 'hitl_waiting' || taskStatus === 'plan_preview';
-
   return (
-    <div className="flex flex-col h-full bg-slate-900 text-slate-100">
+    <div className="flex flex-col h-full bg-transparent text-slate-100">
       {/* Running Cost Bar & Active Provider Pill */}
-      <div className="bg-slate-800/80 border-b border-slate-700/60 px-3 py-1.5 text-xs flex items-center justify-between font-mono text-slate-400">
+      <div className="px-3 py-1.5 text-[11px] flex items-center justify-between font-mono text-slate-300/90 border-b border-white/[0.06] bg-white/[0.02]">
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5">
-            <span className={`inline-block w-2 h-2 rounded-full ${isRunning ? 'bg-brand-500 animate-pulse' : 'bg-slate-500'}`}></span>
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] nim-tabular">
+            <span className={`inline-block w-1.5 h-1.5 rounded-full ${isRunning ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'}`}></span>
             <span>{costState.taskTokens.toLocaleString()} tok</span>
           </div>
 
@@ -691,69 +929,69 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           <button
             type="button"
             onClick={onOpenSettings}
-            className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-sans transition border ${
+            className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-sans border nim-pressable ${
               hasKey
-                ? 'bg-slate-900/90 text-slate-300 border-slate-700 hover:border-brand-500'
-                : 'bg-rose-950/80 text-rose-300 border-rose-600 animate-pulse hover:bg-rose-900'
+                ? 'bg-white/[0.06] text-slate-200 border-white/[0.11] hover:border-emerald-400/50 hover:bg-white/[0.10]'
+                : 'bg-rose-500/20 text-rose-200 border-rose-400/50 animate-pulse hover:bg-rose-500/30'
             }`}
             title="Active LLM Provider — click to change in Settings"
           >
             <span className={`w-1.5 h-1.5 rounded-full ${hasKey ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-            <span className="font-medium text-slate-200">{activeProvider}</span>
-            <span className="opacity-40">/</span>
+            <span className="font-medium text-slate-100">{activeProvider}</span>
+            <span className="opacity-35">/</span>
             <span className="truncate max-w-[90px]">{activeModel.split('/').pop()}</span>
             <Settings className="w-2.5 h-2.5 ml-0.5 opacity-60" />
           </button>
         </div>
 
-        <div>
+        <div className="px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.06] nim-tabular text-slate-300">
           <span>{formatEstimatedCost(costState.todayCostUsd)}</span>
         </div>
       </div>
 
       {/* Incognito Notice Banner */}
       {isIncognito && (
-        <div className="bg-purple-950/90 border-b border-purple-500/50 px-3 py-1.5 text-xs text-purple-200 flex items-center gap-2">
-          <EyeOff className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-          <span className="font-semibold text-purple-300">Incognito:</span>
-          <span className="text-[11px] text-purple-200/90">Nothing is saved. Memory, notes, logs & file storage are disabled.</span>
+        <div className="mx-3 mt-2 px-3 py-2 rounded-2xl bg-purple-950/70 border border-purple-400/40 text-xs text-purple-100 flex items-center gap-2 nim-materialize shadow-glass">
+          <EyeOff className="w-3.5 h-3.5 text-purple-300 shrink-0" />
+          <span className="font-semibold text-purple-200">Incognito:</span>
+          <span className="text-[11px] text-purple-100/90">Nothing is saved. Memory, notes, logs & file storage are disabled.</span>
         </div>
       )}
 
-      {/* HITL Confirmation Banner */}
+      {/* HITL Confirmation Card (Elevated Dimmed Glass Rim) */}
       {taskStatus === 'hitl_waiting' && hitlDetail && (
-        <div className="bg-amber-950/90 border-b border-amber-600/60 p-3 text-amber-200 text-xs flex flex-col gap-2 animate-in fade-in">
-          <div className="flex items-start gap-2">
-            <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-semibold text-amber-300">Action Confirmation Required:</span>
-              <p className="mt-1 text-slate-300 whitespace-pre-wrap font-mono text-[11px] bg-slate-950/70 p-2 rounded border border-amber-800/40">
+        <div className="mx-3 mt-2 rounded-2xl bg-amber-950/80 backdrop-blur-xl border border-amber-400/50 p-3.5 text-amber-100 text-xs flex flex-col gap-2.5 nim-materialize shadow-dock">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+            <div className="min-w-0 flex-1">
+              <span className="font-semibold text-amber-200 nim-title">Action Confirmation Required:</span>
+              <p className="mt-1.5 text-slate-200 whitespace-pre-wrap font-mono text-[11px] bg-black/45 p-2.5 rounded-xl border border-amber-400/25">
                 {hitlDetail}
               </p>
               {(hitlDetail.includes('WARNING: This value was NOT provided') || hitlDetail.includes('NOT provided by you')) && (
-                <label className="flex items-center gap-2 mt-2 p-2 bg-red-950/60 border border-red-500/50 rounded text-red-200 cursor-pointer">
+                <label className="flex items-center gap-2 mt-2 p-2.5 bg-red-950/70 border border-red-400/50 rounded-xl text-red-100 cursor-pointer nim-pressable">
                   <input
                     type="checkbox"
                     checked={doubleConfirmed}
                     onChange={(e) => setDoubleConfirmed(e.target.checked)}
-                    className="rounded border-red-400 text-red-600 focus:ring-red-500 w-3.5 h-3.5"
+                    className="rounded border-red-400 text-red-500 focus:ring-red-400 w-3.5 h-3.5"
                   />
                   <span className="font-semibold text-[11px]">I have verified this sensitive value and explicitly authorize entry.</span>
                 </label>
               )}
             </div>
           </div>
-          <div className="flex gap-2 justify-end mt-1">
+          <div className="flex gap-2 justify-end mt-0.5">
             <button
               onClick={() => onHITLResponse(false)}
-              className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded border border-slate-600 flex items-center gap-1 transition"
+              className="px-3.5 py-1.5 bg-white/[0.08] hover:bg-white/[0.14] text-slate-100 rounded-full border border-white/[0.14] flex items-center gap-1 nim-pressable font-medium"
             >
               <X className="w-3.5 h-3.5" /> Decline
             </button>
             <button
               disabled={(hitlDetail.includes('WARNING: This value was NOT provided') || hitlDetail.includes('NOT provided by you')) && !doubleConfirmed}
               onClick={() => onHITLResponse(true, doubleConfirmed)}
-              className="px-3 py-1 bg-amber-600 hover:bg-amber-500 text-white font-medium rounded flex items-center gap-1 transition"
+              className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-slate-950 font-semibold rounded-full flex items-center gap-1 nim-pressable shadow-md shadow-amber-900/40"
             >
               <Check className="w-3.5 h-3.5" /> Approve & Execute
             </button>
@@ -762,7 +1000,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       )}
 
       {/* Messages + Step Cards */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div className="flex-1 overflow-y-auto px-3.5 py-3.5 space-y-3.5 nim-scroll-fade-top">
         {/* Live Specialist sub-agent status cards */}
         <SpecialistLiveMonitor activeTaskId={activeTaskId} />
 
@@ -770,14 +1008,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         {messages
           .filter(m => m.text && m.text.trim().length > 0)
           .map(m => (
-            <div key={m.id} className={`flex ${m.sender === 'user' ? 'justify-end' : 'justify-start'} animate-in fade-in slide-in-from-bottom-1 duration-200`}>
+            <div key={m.id} className={`flex ${m.sender === 'user' ? 'justify-end' : 'justify-start'} nim-materialize`}>
               <div
-                className={`max-w-[88%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+                className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-[1.48] ${
                   m.sender === 'user'
-                    ? 'bg-brand-600 text-white rounded-br-none shadow-md shadow-brand-900/30'
+                    ? 'nim-accent-btn text-white rounded-br-md'
                     : m.sender === 'error'
-                    ? 'bg-rose-950/90 border border-rose-700/80 text-rose-200 rounded-bl-none'
-                    : 'bg-slate-800 border border-slate-700/80 text-slate-200 rounded-bl-none'
+                    ? 'bg-rose-950/75 border border-rose-400/40 text-rose-100 rounded-bl-md shadow-glass'
+                    : 'nim-glass-card text-slate-100 rounded-bl-md'
                 }`}
               >
                 {m.sender === 'error' && (
@@ -825,37 +1063,108 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             </div>
           ))}
 
-        {/* Quick-Action Prompt Gallery (When idle / first run) */}
+        {/* Quick-Action Hero & Glass Tile Gallery (When idle / first run) */}
         {!isRunning && messages.length <= 1 && (
-          <div className="pt-2 animate-in fade-in duration-300">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2.5 px-0.5">
-              <Sparkles className="w-3.5 h-3.5 text-brand-400" />
-              <span>One-Click Action Templates</span>
+          <div className="pt-1 nim-materialize space-y-3.5">
+            {/* Editorial Apple-style Hero Banner */}
+            <div className="p-3.5 rounded-2xl nim-glass-card space-y-2 relative overflow-hidden">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl nim-accent-btn flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4 text-white" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-[15px] font-semibold nim-title nim-hero-title">
+                    Ready when you are
+                  </h2>
+                  <p className="text-[11px] text-slate-300/80 truncate">
+                    Automate tabs, extract data, or talk hands-free
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                <span className="px-2 py-0.5 rounded-full text-[9.5px] font-medium bg-white/[0.06] border border-white/[0.11] text-slate-200">
+                  / commands
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[9.5px] font-medium bg-white/[0.06] border border-white/[0.11] text-slate-200">
+                  @ tab &amp; file context
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[9.5px] font-medium nim-accent-pill border">
+                  16 kHz Voice VAD
+                </span>
+              </div>
             </div>
-            <div className="grid grid-cols-1 gap-2">
-              {PROMPT_TEMPLATES.map((tmpl) => (
-                <button
-                  key={tmpl.title}
-                  type="button"
-                  onClick={() => setInput(tmpl.prompt)}
-                  className={`p-2.5 rounded-xl border text-left transition flex items-start gap-2.5 group cursor-pointer ${tmpl.color}`}
-                >
-                  <tmpl.icon className="w-4 h-4 shrink-0 mt-0.5" />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-1 mb-0.5">
-                      <span className="text-xs font-semibold text-slate-200 group-hover:text-white transition truncate">
-                        {tmpl.title}
+
+            {customCards.length > 0 && (
+              <div>
+                <div className="flex items-center justify-between text-[10px] font-semibold text-indigo-200/90 uppercase nim-label mb-2 px-0.5">
+                  <span className="flex items-center gap-1.5">
+                    <Bookmark className="w-3.5 h-3.5 text-indigo-300" />
+                    <span>Your Pinned Workflows</span>
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-2">
+                  {customCards.map((card) => (
+                    <div
+                      key={card.id}
+                      className="p-2.5 rounded-2xl nim-tile border-indigo-400/30 flex items-start gap-2 group"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setInput(card.prompt)}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-1 mb-0.5">
+                          <span className="text-xs font-semibold text-white truncate">{card.title}</span>
+                          <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 shrink-0">
+                            {card.badge}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-300/80 line-clamp-2 leading-relaxed">{card.prompt}</p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteCustomCard(card.id)}
+                        className="p-1 text-slate-400 hover:text-rose-300 rounded-full nim-pressable shrink-0"
+                        title="Delete custom card"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-300/80 uppercase nim-label mb-2 px-0.5">
+                <Sparkles className="w-3 h-3 nim-accent-text" />
+                <span>Quick Actions</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {PROMPT_TEMPLATES.map((tmpl) => (
+                  <button
+                    key={tmpl.title}
+                    type="button"
+                    onClick={() => setInput(tmpl.prompt)}
+                    className="p-2.5 rounded-2xl text-left flex flex-col gap-1.5 group cursor-pointer nim-tile nim-pressable"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className={`w-7 h-7 rounded-xl border flex items-center justify-center shrink-0 ${tmpl.color}`}>
+                        <tmpl.icon className="w-3.5 h-3.5" />
                       </span>
-                      <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-850/80 text-slate-400 shrink-0">
+                      <span className="text-[8.5px] font-mono uppercase px-1.5 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.09] text-slate-300 shrink-0">
                         {tmpl.badge}
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-400 line-clamp-2 leading-relaxed group-hover:text-slate-300">
+                    <span className="text-[11.5px] font-semibold text-slate-100 group-hover:text-white leading-tight line-clamp-1">
+                      {tmpl.title}
+                    </span>
+                    <p className="text-[10px] text-slate-400 line-clamp-2 leading-snug group-hover:text-slate-300">
                       {tmpl.prompt}
                     </p>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         )}
@@ -886,7 +1195,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         <div className="mx-3 my-1.5 p-2 bg-amber-950/80 border border-amber-600/70 rounded-xl text-xs text-amber-200 flex items-center justify-between animate-in fade-in">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>Values you type here are sent to your LMM provider (unless you use local Ollama).</span>
+            <span>Values you type here are sent to your LLM provider (unless you use local Ollama).</span>
           </div>
           <button
             type="button"
@@ -894,13 +1203,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             className="text-amber-400 hover:text-amber-200 ml-2 text-xs font-semibold"
             aria-label="Dismiss notice"
           >
-            ❕;
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* Input / Control Bar */}
-      <form onSubmit={handleSend} className="p-3 bg-slate-800/60 border-t border-slate-700/60 flex flex-col gap-2">
+      {/* Floating Apple Glass Composer */}
+      <form onSubmit={handleSend} className="mx-2.5 mb-2 mt-1 p-2.5 rounded-2xl nim-glass-elevated flex flex-col gap-2">
         {!hasKey && (
           <div className="bg-amber-950/80 border border-amber-600/70 p-2.5 rounded-xl text-xs text-amber-200 flex items-center justify-between animate-in fade-in">
             <div className="flex items-center gap-2">
@@ -920,8 +1229,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </div>
         )}
 
-        <div className="flex items-center justify-between text-xs px-1 text-slate-400">
-          <label className={`flex items-center gap-1.5 ${modelSupportsVision ? 'cursor-pointer hover:text-slate-200' : 'cursor-not-allowed opacity-50'} transition`}>
+        <div className="flex items-center justify-between text-xs px-1 text-slate-400 gap-2">
+          <label className={`flex items-center gap-1.5 ${modelSupportsVision ? 'cursor-pointer hover:text-slate-200' : 'cursor-not-allowed opacity-50'} transition truncate`}>
             <input
               type="checkbox"
               checked={modelSupportsVision && visionOptIn}
@@ -929,10 +1238,147 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               onChange={(e) => setVisionOptIn(e.target.checked)}
               className="rounded bg-slate-700 border-slate-600 text-brand-500 focus:ring-brand-500 disabled:opacity-40"
             />
-            <span>Enable Vision {modelSupportsVision ? '(multimodal screenshots)' : '(unsupported by current model)'}</span>
+            <span className="truncate">Enable Vision {modelSupportsVision ? '(screenshots)' : '(text-only model)'}</span>
           </label>
-          <span className="text-[10px] text-slate-500">DOM-first policy active</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showMentionPicker;
+                setShowMentionPicker(next);
+                if (next) void refreshMentionCandidates();
+              }}
+              className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 hover:border-sky-500 text-[10px] text-sky-300 transition"
+              title="Attach @tab or Workspace @file context"
+            >
+              @ Context
+            </button>
+            {input.trim().length > 4 && !isRunning && (
+              <button
+                type="button"
+                onClick={() => setShowSaveCardForm((v) => !v)}
+                className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 hover:border-indigo-400 text-[10px] text-indigo-300 flex items-center gap-1 transition"
+                title="Pin current prompt as a custom reusable card"
+              >
+                <Bookmark className="w-2.5 h-2.5" />
+                <span>Pin</span>
+              </button>
+            )}
+            {continuousEnabled ? (
+              <label className="flex items-center gap-1 cursor-pointer text-[10px] text-emerald-300 shrink-0" title="Automatically send task when speech stops">
+                <input
+                  type="checkbox"
+                  checked={autoSendVoice}
+                  onChange={(e) => setAutoSendVoice(e.target.checked)}
+                  className="rounded bg-slate-700 border-emerald-600 text-emerald-500 focus:ring-emerald-500 w-3 h-3"
+                />
+                <span>Auto-send</span>
+              </label>
+            ) : (
+              <span className="text-[10px] text-slate-500 shrink-0">/ cmds • @ ctx</span>
+            )}
+          </div>
         </div>
+
+        {cardNotice && (
+          <div className="px-2.5 py-1 rounded bg-indigo-950/60 border border-indigo-500/40 text-[11px] text-indigo-200">
+            {cardNotice}
+          </div>
+        )}
+
+        {showSaveCardForm && (
+          <div className="p-2 rounded-lg bg-slate-900 border border-indigo-500/40 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-indigo-300">
+              <span>Save Prompt as Custom Workflow Card</span>
+              <button type="button" onClick={() => setShowSaveCardForm(false)} className="text-slate-400 hover:text-slate-200">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={newCardTitle}
+                onChange={(e) => setNewCardTitle(e.target.value)}
+                placeholder="Card title (e.g. Daily Price Check)"
+                className="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100"
+              />
+              <input
+                type="text"
+                value={newCardBadge}
+                onChange={(e) => setNewCardBadge(e.target.value)}
+                placeholder="Badge"
+                className="w-20 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100"
+              />
+              <button
+                type="button"
+                onClick={(ev) => void handleSaveCustomCard(ev)}
+                className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-[11px] font-medium"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        )}
+
+        {filterSlashCommands(input).length > 0 && !input.includes('\n') && !isRunning && (
+          <div className="bg-slate-900 border border-slate-700 rounded-xl p-1.5 space-y-1 max-h-40 overflow-y-auto shadow-xl">
+            <div className="text-[10px] font-semibold text-slate-400 uppercase px-2 py-0.5">Slash Commands</div>
+            {filterSlashCommands(input).map((cmd) => (
+              <button
+                key={cmd.command}
+                type="button"
+                onClick={() => setInput(cmd.command === '/clear' ? '/clear' : `${cmd.command} `)}
+                className="w-full text-left px-2 py-1 rounded hover:bg-slate-800 flex items-center justify-between gap-2 text-xs"
+              >
+                <span className="font-mono text-brand-400 font-semibold">{cmd.command}</span>
+                <span className="text-[11px] text-slate-400 truncate">{cmd.description}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {showMentionPicker && !isRunning && (
+          <div className="bg-slate-900 border border-sky-500/40 rounded-xl p-2 space-y-1.5 max-h-44 overflow-y-auto shadow-xl text-xs">
+            <div className="flex items-center justify-between text-[10px] font-semibold text-sky-300 uppercase">
+              <span>Attach Open Tab or Workspace File</span>
+              <button type="button" onClick={() => setShowMentionPicker(false)} className="text-slate-400 hover:text-slate-200">
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+            {mentionTabs.map((t) => (
+              <button
+                key={`tab-${t.id}`}
+                type="button"
+                onClick={() => {
+                  const safeTitle = t.title.replace(/[\[\]]/g, '').slice(0, 32);
+                  setInput((prev) => `${prev ? `${prev} ` : ''}@tab[${t.id}:${safeTitle}] `);
+                  setShowMentionPicker(false);
+                }}
+                className="w-full text-left px-2 py-1 rounded hover:bg-slate-800 flex items-center gap-2 text-[11px] text-slate-200"
+              >
+                <Globe className="w-3 h-3 text-sky-400 shrink-0" />
+                <span className="truncate">{t.title}</span>
+              </button>
+            ))}
+            {mentionFiles.map((f) => (
+              <button
+                key={`file-${f.path}`}
+                type="button"
+                onClick={() => {
+                  setInput((prev) => `${prev ? `${prev} ` : ''}@file[${f.path}] `);
+                  setShowMentionPicker(false);
+                }}
+                className="w-full text-left px-2 py-1 rounded hover:bg-slate-800 flex items-center gap-2 text-[11px] text-slate-200"
+              >
+                <FileText className="w-3 h-3 text-amber-400 shrink-0" />
+                <span className="font-mono truncate">{f.path}</span>
+              </button>
+            ))}
+            {mentionTabs.length === 0 && mentionFiles.length === 0 && (
+              <div className="text-[11px] text-slate-500 px-1">No http/https tabs or workspace files found.</div>
+            )}
+          </div>
+        )}
 
         {micStatus && (
           <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-amber-950/40 border border-amber-500/40 text-amber-300 text-xs shadow-sm">
@@ -957,61 +1403,238 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </div>
         )}
 
-        {isListening && interimText && (
-          <div className="px-2.5 py-1 rounded-lg bg-emerald-950/40 border border-emerald-500/40 text-emerald-300 text-xs truncate font-mono animate-pulse">
-            🎙️ Hearing: <span className="italic">{interimText}</span>
+        {continuousEnabled && (
+          <div className={`overflow-hidden px-2.5 py-2 rounded-lg border text-xs flex flex-col gap-2 ${
+            voiceState === 'speaking'
+              ? 'bg-emerald-950/50 border-emerald-500/60 text-emerald-300'
+              : voiceState === 'paused_for_task'
+              ? 'bg-slate-900/80 border-slate-700 text-slate-400'
+              : voiceState === 'processing'
+              ? 'bg-brand-950/50 border-brand-500/50 text-brand-300'
+              : 'bg-sky-950/40 border-sky-500/40 text-sky-300'
+          }`}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <span className={`w-2 h-2 rounded-full shrink-0 ${
+                  voiceState === 'speaking'
+                    ? 'bg-emerald-400 animate-ping'
+                    : voiceState === 'paused_for_task'
+                    ? 'bg-amber-400'
+                    : voiceState === 'processing'
+                    ? 'bg-brand-400 animate-pulse'
+                    : 'bg-sky-400 animate-pulse'
+                }`} />
+                <span className="truncate font-mono text-[11px]">
+                  {voiceState === 'paused_for_task'
+                    ? 'Mic paused during task (auto-resumes when done)'
+                    : voiceState === 'processing'
+                    ? 'Transcribing speech (16kHz WAV)...'
+                    : voiceState === 'speaking'
+                    ? (interimText ? `Hearing: "${interimText}"` : 'Voice detected — speak naturally...')
+                    : 'Continuous listening (pre-roll + noise filter on)'}
+                </span>
+              </div>
+              {(voiceState === 'listening' || voiceState === 'speaking') && (
+                <div className="flex items-center gap-1 shrink-0">
+                  <div className="w-10 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-75 ${voiceState === 'speaking' ? 'bg-emerald-400' : 'bg-sky-400'}`}
+                      style={{ width: `${Math.min(100, Math.round(voiceLevel * 900))}%` }}
+                    />
+                  </div>
+                  {voiceState === 'speaking' && (
+                    <button
+                      type="button"
+                      onClick={() => void continuousListenerRef.current.flushCurrentUtterance()}
+                      className="px-1.5 py-0.5 bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-200 rounded text-[10px] font-sans"
+                      title="Finish utterance & send now"
+                    >
+                      Done
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="space-y-1.5 text-[10px] text-slate-400 min-w-0">
+              <div className="grid grid-cols-2 gap-2 min-w-0">
+                <label className="flex items-center gap-1 min-w-0">
+                  <span className="shrink-0">Lang:</span>
+                  <select
+                    value={voiceLang}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setVoiceLang(next);
+                      if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+                        void chrome.storage.local.set({ voiceLang: next }).catch(() => {});
+                      }
+                    }}
+                    className="flex-1 min-w-0 w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[10px] text-slate-200 focus:outline-none truncate"
+                  >
+                    <option value="auto">Auto</option>
+                    <option value="en-US">English (US)</option>
+                    <option value="en-IN">English (India)</option>
+                    <option value="hi-IN">Hindi</option>
+                    <option value="es-ES">Spanish</option>
+                    <option value="fr-FR">French</option>
+                    <option value="de-DE">German</option>
+                    <option value="ja-JP">Japanese</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-1 min-w-0">
+                  <span className="shrink-0 whitespace-nowrap">Pause:</span>
+                  <select
+                    value={voiceSilenceMs}
+                    onChange={(e) => {
+                      const next = Number(e.target.value);
+                      setVoiceSilenceMs(next);
+                      if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+                        void chrome.storage.local.set({ voiceSilenceMs: next }).catch(() => {});
+                      }
+                    }}
+                    className="flex-1 min-w-0 w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[10px] text-slate-200 focus:outline-none truncate"
+                  >
+                    <option value={900}>0.9s (Fast)</option>
+                    <option value={1200}>1.2s (Balanced)</option>
+                    <option value={2000}>2.0s (Thoughtful)</option>
+                  </select>
+                </label>
+              </div>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="shrink-0">Voice:</span>
+                <select
+                  value={ttsVoiceName}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setTtsVoiceName(next);
+                    try { window.localStorage?.setItem('nim_tts_voice_name', next); } catch { /* ignore */ }
+                    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+                      void chrome.storage.local.set({ ttsVoiceName: next }).catch(() => {});
+                    }
+                  }}
+                  className="flex-1 min-w-0 w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[10px] text-slate-200 focus:outline-none truncate"
+                  title="Auto uses free Groq Orpheus AI voice (or OpenAI) when a key is saved, otherwise best natural browser voice"
+                >
+                  <option value="auto">Auto (AI Neural → Natural)</option>
+                  <optgroup label="AI Neural Voices (Groq Free / OpenAI)">
+                    {AI_TTS_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>{p.label}</option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Browser Voices (Offline / Free)">
+                    {availableVoices.map((v) => (
+                      <option key={v.name} value={v.name}>
+                        {v.name.replace(/^Microsoft\s+/i, '').replace(/\s+Online\s+\(Natural\)/i, ' ★')}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const previewId = '__voice_preview__';
+                    if (speakingMsgId === previewId) {
+                      AudioBriefing.stop();
+                      setSpeakingMsgId(null);
+                    } else {
+                      setSpeakingMsgId(previewId);
+                      void AudioBriefing.speakSmart(
+                        'Hi! I am ready. When you speak a command, I will keep my reply short and natural.',
+                        {
+                          lang: voiceLang === 'auto' ? 'en-US' : voiceLang,
+                          voiceName: ttsVoiceName,
+                          rate: 1.0,
+                          onEnd: () => setSpeakingMsgId((p) => (p === previewId ? null : p)),
+                          onError: () => setSpeakingMsgId((p) => (p === previewId ? null : p)),
+                        },
+                      ).then((engine) => {
+                        if (engine === 'browser' && (ttsVoiceName === 'auto' || ttsVoiceName.startsWith('groq:') || ttsVoiceName.startsWith('openai:'))) {
+                          setMicStatus('Playing browser voice. Add a free Groq key in Settings for human AI Orpheus voice!');
+                          setTimeout(() => setMicStatus(null), 5000);
+                        } else if (engine === 'none') {
+                          setSpeakingMsgId((p) => (p === previewId ? null : p));
+                        }
+                      });
+                    }
+                  }}
+                  className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-600/60 rounded text-[10px] font-medium text-slate-200 shrink-0 whitespace-nowrap"
+                  title="Preview selected read-aloud voice"
+                >
+                  {speakingMsgId === '__voice_preview__' ? 'Stop' : 'Test'}
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
         <div className="flex gap-2">
           <textarea
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              setInput(val);
+              if (!val.trim()) dictatedInputRef.current = false;
+              if (val.endsWith('@') && !showMentionPicker) {
+                setShowMentionPicker(true);
+                void refreshMentionCandidates();
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
-                handleSend(e);
+                if (voiceState === 'speaking') {
+                  void continuousListenerRef.current.flushCurrentUtterance();
+                } else {
+                  void handleSend(e);
+                }
               }
             }}
             placeholder={
               isTranscribing
-                ? 'Transcribing voice with AI Whisper...'
-                : isListening
-                ? '🎙️ Recording voice... (Click Mic or Enter when finished)'
+                ? 'Transcribing speech...'
+                : voiceState === 'speaking'
+                ? 'Speaking detected — stop talking or press Enter to finish...'
+                : voiceState === 'listening'
+                ? 'Continuous voice listening active — speak anytime or type here...'
+                : voiceState === 'paused_for_task'
+                ? 'Agent working (voice listening paused until done)...'
                 : isRunning
                 ? 'Agent is working...'
                 : 'Describe research or browser task (Enter to send)...'
             }
             disabled={isRunning || isTranscribing}
             rows={2}
-            className={`flex-1 bg-slate-950 border ${
-              isListening ? 'border-emerald-500 ring-2 ring-emerald-500/20' : 'border-slate-700'
-            } rounded-xl px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-brand-500 resize-none disabled:opacity-50 transition`}
+            className={`flex-1 nim-glass-input ${
+              isListening ? '!border-emerald-400/70 ring-2 ring-emerald-500/20' : ''
+            } rounded-xl px-3 py-2 text-[13px] text-slate-100 placeholder:text-slate-500 focus:outline-none resize-none disabled:opacity-50`}
           />
 
           <div className="flex flex-col gap-1.5">
             <button
               type="button"
               onClick={toggleListening}
-              disabled={isRunning || isTranscribing}
-              className={`p-2 rounded-xl border flex items-center justify-center transition ${
+              disabled={!continuousEnabled && (isRunning || isTranscribing)}
+              className={`p-2 rounded-xl border flex items-center justify-center nim-pressable ${
                 isTranscribing
-                  ? 'bg-brand-600/30 border-brand-500 text-brand-300'
-                  : isListening
-                  ? 'bg-emerald-600/30 border-emerald-500 text-emerald-300 animate-pulse'
-                  : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'
+                  ? 'nim-accent-pill shadow-md'
+                  : voiceState === 'speaking'
+                  ? 'bg-emerald-500/30 border-emerald-300/70 text-emerald-100 animate-pulse shadow-lg shadow-emerald-500/30'
+                  : voiceState === 'paused_for_task'
+                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                  : continuousEnabled
+                  ? 'bg-sky-500/25 border-sky-400/60 text-sky-200 shadow-lg shadow-sky-500/25'
+                  : 'bg-white/[0.07] border-white/[0.12] text-slate-300 hover:bg-white/[0.14] hover:text-white'
               } disabled:opacity-40`}
               title={
                 isTranscribing
-                  ? 'Transcribing audio with Whisper...'
-                  : isListening
-                  ? 'Stop recording and transcribe'
-                  : 'Voice dictation (Speak instruction)'
+                  ? 'Transcribing speech...'
+                  : continuousEnabled
+                  ? 'Turn OFF continuous hands-free listening'
+                  : 'Turn ON continuous hands-free voice (auto-detects voice & speech end)'
               }
             >
               {isTranscribing ? (
                 <Loader2 className="w-4 h-4 text-brand-400 animate-spin" />
-              ) : isListening ? (
+              ) : continuousEnabled ? (
                 <MicOff className="w-4 h-4 text-rose-400" />
               ) : (
                 <Mic className="w-4 h-4" />
@@ -1022,7 +1645,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               <button
                 type="button"
                 onClick={onStopTask}
-                className="p-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl flex items-center justify-center transition shadow-lg shadow-rose-900/30"
+                className="p-2 bg-gradient-to-br from-rose-500 to-rose-600 hover:from-rose-400 hover:to-rose-500 text-white rounded-xl flex items-center justify-center nim-pressable shadow-lg shadow-rose-900/40 border border-rose-300/30"
                 title="Stop Agent"
               >
                 <Square className="w-4 h-4 fill-current" />
@@ -1031,7 +1654,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               <button
                 type="submit"
                 disabled={!input.trim()}
-                className="p-2 bg-brand-600 hover:bg-brand-500 disabled:opacity-40 text-white rounded-xl flex items-center justify-center transition shadow-lg shadow-brand-900/30"
+                className="p-2 nim-accent-btn disabled:opacity-35 text-white rounded-xl flex items-center justify-center nim-pressable"
                 title="Send Prompt"
               >
                 <Send className="w-4 h-4" />

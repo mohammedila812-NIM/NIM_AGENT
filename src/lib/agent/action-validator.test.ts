@@ -12,6 +12,9 @@ describe('Action Validator', () => {
 
     const resOtp = await validateAction('type_text', '2fa_auth_code', ['example.com'], 't1');
     expect(resOtp.riskLevel).toBe('block');
+
+    const resAct = await validateAction('act_on_element', 'credit_card_cvv', ['example.com'], 't1');
+    expect(resAct.riskLevel).toBe('block');
   });
 
   it('triggers HITL warning on destructive actions like submit / pay / delete', async () => {

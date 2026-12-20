@@ -38,6 +38,7 @@ export interface AgentEngineConfig {
   maxIterations?: number;
   costLimits?: CostLimits;
   visionOptIn?: boolean;
+  isVoiceInput?: boolean; // command came from audio/voice input — keep final reply short for TTS
   pinnedTabId?: number; // if set, all tool handlers target this tab
   isAutonomous?: boolean; // autonomous sentinel execution
   allowSending?: boolean; // allow outbound actions without HITL during autonomous execution

@@ -17,6 +17,7 @@ export interface AgentCheckpoint {
   pendingToolCall?: AgentAction;
   actionLog: Array<{ action: AgentAction; timestamp: number; undone?: boolean }>;
   timestamp: number;
+  originalTimestamp?: number;
 }
 
 const PREFIX = 'checkpoint:';
@@ -31,12 +32,25 @@ function sanitizeCheckpointForStorage(cp: AgentCheckpoint): AgentCheckpoint {
 
   const sanitizedActionLog = cp.actionLog.map((entry) => {
     const action = { ...entry.action } as any;
-    if (action.tool === 'type_text' && action.value) {
-      const fieldDesc = `${action.target || ''} ${action.selector || ''}`;
+    const toolName = action.tool ?? action.type;
+    if ((toolName === 'type_text' || toolName === 'trusted_type' || toolName === 'act_on_element') && typeof action.value === 'string' && action.value) {
+      const fieldDesc = `${action.target || ''} ${action.selector || ''} ${action.fieldName || ''}`;
       const classification = classifyFieldString(fieldDesc, action.value);
       if (classification.isSensitive) {
         action.value = maskSensitiveValue(action.value, classification.fieldClass);
       }
+    }
+    if (toolName === 'fill_form' && Array.isArray(action.fields)) {
+      action.fields = action.fields.map((f: Record<string, unknown>) => {
+        if (typeof f.value === 'string' && f.value) {
+          const desc = `${f.label || ''} ${f.name || ''} ${f.selector || ''} ${f.target || ''}`;
+          const cls = classifyFieldString(desc, f.value);
+          if (cls.isSensitive) {
+            return { ...f, value: maskSensitiveValue(f.value, cls.fieldClass) };
+          }
+        }
+        return f;
+      });
     }
     return { ...entry, action };
   });
@@ -45,6 +59,7 @@ function sanitizeCheckpointForStorage(cp: AgentCheckpoint): AgentCheckpoint {
     ...cp,
     transcript: sanitizedTranscript,
     actionLog: sanitizedActionLog,
+    originalTimestamp: cp.originalTimestamp ?? cp.timestamp,
     timestamp: Date.now(),
   };
 }

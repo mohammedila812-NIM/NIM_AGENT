@@ -2,21 +2,306 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Custom scrollbars */
+:root,
+[data-nim-theme='emerald'] {
+  color-scheme: dark;
+  --nim-canvas: #04070f;
+  --nim-accent: #34d399;
+  --nim-accent-2: #22d3ee;
+  --nim-accent-3: #818cf8;
+  --nim-accent-soft: rgba(52, 211, 153, 0.18);
+  --nim-accent-rim: rgba(52, 211, 153, 0.44);
+  --nim-accent-grad: linear-gradient(135deg, #10b981 0%, #06b6d4 100%);
+  --nim-accent-glow: 0 8px 24px rgba(16, 185, 129, 0.34);
+  --nim-aurora-a: rgba(16, 185, 129, 0.22);
+  --nim-aurora-b: rgba(6, 182, 212, 0.19);
+  --nim-aurora-c: rgba(99, 102, 241, 0.16);
+  --nim-glass-chrome: rgba(10, 15, 28, 0.68);
+  --nim-glass-card: rgba(16, 24, 42, 0.56);
+  --nim-glass-elevated: rgba(20, 30, 50, 0.66);
+  --nim-glass-input: rgba(6, 10, 20, 0.62);
+  --nim-rim: rgba(255, 255, 255, 0.11);
+  --nim-rim-strong: rgba(255, 255, 255, 0.20);
+  --nim-specular: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --nim-shadow-card: 0 10px 30px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  --nim-shadow-dock: 0 16px 46px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --nim-spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --nim-press-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+[data-nim-theme='cyan'] {
+  --nim-accent: #38bdf8;
+  --nim-accent-2: #60a5fa;
+  --nim-accent-3: #2dd4bf;
+  --nim-accent-soft: rgba(56, 189, 248, 0.19);
+  --nim-accent-rim: rgba(56, 189, 248, 0.46);
+  --nim-accent-grad: linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%);
+  --nim-accent-glow: 0 8px 24px rgba(14, 165, 233, 0.36);
+  --nim-aurora-a: rgba(56, 189, 248, 0.24);
+  --nim-aurora-b: rgba(99, 102, 241, 0.20);
+  --nim-aurora-c: rgba(45, 212, 191, 0.15);
+}
+
+[data-nim-theme='iris'] {
+  --nim-accent: #c084fc;
+  --nim-accent-2: #f472b6;
+  --nim-accent-3: #38bdf8;
+  --nim-accent-soft: rgba(192, 132, 252, 0.20);
+  --nim-accent-rim: rgba(192, 132, 252, 0.46);
+  --nim-accent-grad: linear-gradient(135deg, #8b5cf6 0%, #ec4899 100%);
+  --nim-accent-glow: 0 8px 24px rgba(139, 92, 246, 0.38);
+  --nim-aurora-a: rgba(139, 92, 246, 0.26);
+  --nim-aurora-b: rgba(236, 72, 153, 0.18);
+  --nim-aurora-c: rgba(56, 189, 248, 0.16);
+}
+
+[data-nim-theme='amber'] {
+  --nim-accent: #fbbf24;
+  --nim-accent-2: #fb7185;
+  --nim-accent-3: #c084fc;
+  --nim-accent-soft: rgba(251, 191, 36, 0.18);
+  --nim-accent-rim: rgba(251, 191, 36, 0.46);
+  --nim-accent-grad: linear-gradient(135deg, #f59e0b 0%, #f43f5e 100%);
+  --nim-accent-glow: 0 8px 24px rgba(245, 158, 11, 0.34);
+  --nim-aurora-a: rgba(245, 158, 11, 0.22);
+  --nim-aurora-b: rgba(244, 63, 94, 0.17);
+  --nim-aurora-c: rgba(168, 85, 247, 0.15);
+}
+
+html,
+body,
+#root {
+  background-color: var(--nim-canvas);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color: #f8fafc;
+}
+
+/* Luminous multi-stop atmospheric aurora behind Liquid Glass */
+.nim-canvas-bg {
+  background-color: var(--nim-canvas);
+  background-image:
+    radial-gradient(ellipse 95% 58% at 12% -8%, var(--nim-aurora-a), transparent 58%),
+    radial-gradient(ellipse 85% 52% at 96% 12%, var(--nim-aurora-b), transparent 56%),
+    radial-gradient(ellipse 75% 58% at 48% 106%, var(--nim-aurora-c), transparent 60%);
+  transition: background-image 400ms ease;
+}
+
+@layer components {
+  .nim-glass-chrome {
+    background: var(--nim-glass-chrome);
+    backdrop-filter: blur(26px) saturate(195%);
+    -webkit-backdrop-filter: blur(26px) saturate(195%);
+    border-color: var(--nim-rim);
+    box-shadow: var(--nim-specular);
+  }
+
+  .nim-glass-card {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.015) 100%), var(--nim-glass-card);
+    backdrop-filter: blur(18px) saturate(175%);
+    -webkit-backdrop-filter: blur(18px) saturate(175%);
+    border: 1px solid var(--nim-rim);
+    box-shadow: var(--nim-shadow-card);
+  }
+
+  .nim-glass-elevated {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 100%), var(--nim-glass-elevated);
+    backdrop-filter: blur(24px) saturate(195%);
+    -webkit-backdrop-filter: blur(24px) saturate(195%);
+    border: 1px solid var(--nim-rim-strong);
+    box-shadow: var(--nim-shadow-dock);
+  }
+
+  .nim-glass-input {
+    background: var(--nim-glass-input);
+    border: 1px solid var(--nim-rim);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.42);
+    transition: border-color 180ms var(--nim-spring-ease), box-shadow 180ms var(--nim-spring-ease), background-color 160ms ease;
+  }
+
+  .nim-glass-input:focus-within,
+  .nim-glass-input:focus {
+    border-color: var(--nim-accent-rim);
+    box-shadow: 0 0 0 3px var(--nim-accent-soft), inset 0 1px 2px rgba(0, 0, 0, 0.3);
+  }
+
+  .nim-accent-btn {
+    background: var(--nim-accent-grad);
+    box-shadow: var(--nim-accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+  }
+
+  .nim-accent-btn:hover:not(:disabled) {
+    filter: brightness(1.09) saturate(1.08);
+  }
+
+  .nim-accent-pill {
+    background: var(--nim-accent-soft);
+    border-color: var(--nim-accent-rim);
+    color: var(--nim-accent);
+  }
+
+  .nim-accent-text {
+    color: var(--nim-accent);
+  }
+
+  .nim-hero-title {
+    background: linear-gradient(120deg, #ffffff 10%, var(--nim-accent) 62%, var(--nim-accent-2) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .nim-pressable {
+    transition: transform 95ms var(--nim-press-ease), background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, filter 160ms ease, opacity 140ms ease;
+    will-change: transform;
+  }
+
+  .nim-pressable:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+
+  .nim-tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nim-title {
+    letter-spacing: -0.022em;
+    line-height: 1.15;
+  }
+
+  .nim-label {
+    letter-spacing: 0.03em;
+  }
+
+  .nim-materialize {
+    animation: nim-materialize 280ms var(--nim-spring-ease) both;
+  }
+
+  .nim-popover-enter {
+    transform-origin: bottom center;
+    animation: nim-popover-in 210ms var(--nim-spring-ease) both;
+  }
+
+  .nim-scroll-fade-top {
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 18px, #000 100%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 18px, #000 100%);
+  }
+
+  .nim-inset-group {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.015) 100%), rgba(13, 20, 36, 0.62);
+    backdrop-filter: blur(18px) saturate(180%);
+    -webkit-backdrop-filter: blur(18px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 18px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+
+  .nim-tile {
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.018) 100%), rgba(15, 23, 42, 0.48);
+    backdrop-filter: blur(14px) saturate(175%);
+    -webkit-backdrop-filter: blur(14px) saturate(175%);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.13);
+    transition: transform 160ms var(--nim-spring-ease), border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+  }
+
+  .nim-tile:hover {
+    transform: translateY(-1.5px);
+    border-color: rgba(255, 255, 255, 0.24);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
+}
+
+@keyframes nim-materialize {
+  from {
+    opacity: 0;
+    transform: translateY(7px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes nim-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Soft translucent pill scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: rgba(255, 255, 255, 0.34);
+}
+
+/* Apple Accessibility Media Preferences */
+@media (prefers-reduced-motion: reduce) {
+  .nim-materialize,
+  .nim-popover-enter {
+    animation: nim-opacity-only 160ms ease both !important;
+  }
+
+  .nim-pressable,
+  .nim-tile {
+    transition: opacity 120ms ease, background-color 120ms ease !important;
+  }
+
+  .nim-pressable:active:not(:disabled),
+  .nim-tile:hover {
+    transform: none !important;
+  }
+}
+
+@keyframes nim-opacity-only {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  [data-nim-theme] {
+    --nim-glass-chrome: #0c1220;
+    --nim-glass-card: #121a2b;
+    --nim-glass-elevated: #172136;
+  }
+  .nim-glass-chrome,
+  .nim-glass-card,
+  .nim-glass-elevated,
+  .nim-inset-group,
+  .nim-tile {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root,
+  [data-nim-theme] {
+    --nim-glass-chrome: #080c15;
+    --nim-glass-card: #0e1422;
+    --nim-glass-elevated: #131b2c;
+    --nim-rim: rgba(255, 255, 255, 0.30);
+    --nim-rim-strong: rgba(255, 255, 255, 0.44);
+  }
 }

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NIM Agent — Hero</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  .hero-wrap {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+    z-index: 10;
+    text-align: center;
+    padding: 0 120px;
+  }
+  .logo-ring {
+    width: 170px;
+    height: 170px;
+    border-radius: 42px;
+    padding: 6px;
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.85), rgba(6, 182, 212, 0.78), rgba(139, 92, 246, 0.82));
+    box-shadow: 0 28px 90px rgba(16, 185, 129, 0.35), 0 0 120px rgba(6, 182, 212, 0.25);
+  }
+  .logo-ring img {
+    width: 100%;
+    height: 100%;
+    border-radius: 36px;
+    object-fit: cover;
+    display: block;
+  }
+  .hero-title {
+    font-size: 132px;
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 0.96;
+  }
+  .hero-tagline {
+    font-size: 38px;
+    font-weight: 500;
+    color: var(--ink-soft);
+    letter-spacing: -0.015em;
+  }
+  .hero-badges {
+    display: flex;
+    gap: 18px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="bg-grid" id="grid"></div>
+  <div class="orb orb-emerald" id="orb1" style="width:680px;height:680px;left:180px;top:100px;"></div>
+  <div class="orb orb-cyan" id="orb2" style="width:620px;height:620px;right:160px;top:240px;"></div>
+  <div class="orb orb-iris" id="orb3" style="width:520px;height:520px;left:680px;bottom:40px;"></div>
+  <div id="particles"></div>
+
+  <div class="chrome-top">
+    <div class="brand-mark"><img src="assets/logo.jpg" alt=""><span>NIM AGENT</span></div>
+    <div class="brand-ver">v1.6.0 · MV3</div>
+  </div>
+
+  <div class="hero-wrap">
+    <div class="logo-ring" id="logo"><img src="assets/logo.jpg" alt="NIM Agent logo"></div>
+    <div class="eyebrow" id="eyebrow"><span class="eyebrow-bar"></span>Autonomous Browser AI<span class="eyebrow-bar"></span></div>
+    <h1 class="hero-title grad-text" id="title">NIM AGENT</h1>
+    <p class="hero-tagline" id="tagline">Your browser, <span class="grad-emerald-cyan" style="font-weight:700;">understood.</span> Zero backend.</p>
+    <div class="hero-badges" id="badges">
+      <div class="pill"><span class="dot"></span>Chrome · Edge · Brave</div>
+      <div class="pill"><span class="dot dot-cyan"></span>Manifest V3</div>
+      <div class="pill"><span class="dot dot-iris"></span>NVIDIA NIM · Gemini · OpenAI · Groq · Ollama</div>
+    </div>
+  </div>
+
+  <div class="shot-index">01 / 05</div>
+  <div class="film-progress-track"><div class="film-progress-fill" id="prog"></div></div>
+  <div class="vignette"></div>
+</div>
+
+<script type="module">
+import { seg, easeOutQuint, easeOutBack, lerp, buildParticles, updateParticles, updateProgress, applyReveal } from "./film-utils.js";
+
+const particles = buildParticles(document.getElementById("particles"), 26, 7);
+const logo = document.getElementById("logo");
+const eyebrow = document.getElementById("eyebrow");
+const title = document.getElementById("title");
+const tagline = document.getElementById("tagline");
+const badges = document.getElementById("badges");
+const orb1 = document.getElementById("orb1");
+const orb2 = document.getElementById("orb2");
+const orb3 = document.getElementById("orb3");
+const grid = document.getElementById("grid");
+const prog = document.getElementById("prog");
+
+window.film = {
+  duration: 4.5,
+  ready: Promise.all([document.fonts.ready]),
+  frame(t) {
+    updateParticles(particles, t);
+    updateProgress(prog, 0, t, 24);
+
+    // Gentle ambient camera drift
+    grid.style.transform = `translate3d(0, ${(t * -12).toFixed(2)}px, 0) scale(${lerp(1, 1.05, t / 4.5).toFixed(4)})`;
+    orb1.style.transform = `translate3d(${(Math.sin(t * 0.9) * 45).toFixed(1)}px, ${(Math.cos(t * 0.7) * 32).toFixed(1)}px, 0)`;
+    orb2.style.transform = `translate3d(${(Math.cos(t * 0.8) * -42).toFixed(1)}px, ${(Math.sin(t * 0.6) * 28).toFixed(1)}px, 0)`;
+    orb3.style.transform = `translate3d(${(Math.sin(t * 0.65) * 36).toFixed(1)}px, ${(Math.cos(t * 0.9) * -22).toFixed(1)}px, 0)`;
+
+    // Logo spring pop
+    const lp = seg(t, 0.05, 0.9);
+    const lb = easeOutBack(lp, 1.45);
+    logo.style.opacity = easeOutQuint(lp).toFixed(3);
+    logo.style.transform = `translate3d(0, ${lerp(36, 0, lb).toFixed(2)}px, 0) scale(${lerp(0.62, 1, lb).toFixed(4)})`;
+
+    applyReveal(eyebrow, seg(t, 0.35, 0.65), { yFrom: 22 });
+    applyReveal(title, seg(t, 0.5, 0.8), { yFrom: 48, scaleFrom: 0.94 });
+    applyReveal(tagline, seg(t, 0.95, 0.75), { yFrom: 28 });
+    applyReveal(badges, seg(t, 1.35, 0.8), { yFrom: 26 });
+
+    // Subtle exit soften right before cut
+    const outP = seg(t, 4.1, 0.4);
+    const sceneScale = lerp(1, 1.03, outP);
+    const wrap = document.querySelector(".hero-wrap");
+    wrap.style.transform = `scale(${sceneScale.toFixed(4)})`;
+    wrap.style.opacity = (1 - outP * 0.35).toFixed(3);
+  },
+};
+</script>
+</body>
+</html>

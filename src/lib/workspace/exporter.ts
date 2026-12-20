@@ -50,7 +50,14 @@ export function createZipArchive(files: ZipFileInput[]): Uint8Array {
 
   // 1. Write Local File Headers and Data
   for (const f of files) {
-    const cleanPath = f.path.replace(/^\/+/, '');
+    // Prevent Zip Slip path traversal: normalize slashes, strip .. and leading /
+    const cleanPath = f.path
+      .replace(/\0/g, '')
+      .replace(/\\/g, '/')
+      .split('/')
+      .filter((seg) => seg && seg !== '.' && seg !== '..')
+      .join('/');
+    if (!cleanPath) continue;
     const nameBytes = encoder.encode(cleanPath);
     const dataBytes = typeof f.content === 'string' ? encoder.encode(f.content) : f.content;
     const crc = calculateCRC32(dataBytes);

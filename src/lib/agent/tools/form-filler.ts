@@ -165,7 +165,6 @@ export async function executeBatchFormFill(
             }
             el.dispatchEvent(new Event('input', { bubbles: true }));
             el.dispatchEvent(new Event('change', { bubbles: true }));
-            el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
             results.push({ target: item.target, status: 'filled', label });
             filledCount++;
           } else if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
@@ -232,7 +231,7 @@ export async function executeBatchFormFill(
     args: [
       fields,
       submitAfter,
-      submitTarget,
+      submitTarget ?? '',
       SENSITIVE_FIELD_PATTERNS.map((p) => p.source),
     ],
   });

@@ -17,6 +17,7 @@ export interface ActOptions {
   direction?: 'up' | 'down' | 'to_element'; // for scroll
   submitWithEnter?: boolean;
   coordinates?: { x: number; y: number };
+  allowSensitive?: boolean;
 }
 
 export interface ActResult {
@@ -162,10 +163,12 @@ export async function actOnElement(tabId: number, options: ActOptions): Promise<
       switch (opts.action) {
         case 'click': {
           el.focus();
-          if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
-            el.checked = el.type === 'checkbox' ? !el.checked : true;
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
+          // Native <input type="checkbox|radio"> toggles its own checked state inside el.click();
+          // only manually toggle non-native custom ARIA checkboxes/radios.
+          const isNativeToggle = el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio');
+          if (!isNativeToggle && (el.getAttribute('role') === 'checkbox' || el.getAttribute('role') === 'radio')) {
+            const current = el.getAttribute('aria-checked') === 'true';
+            el.setAttribute('aria-checked', String(!current));
           }
           el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
           el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
@@ -178,6 +181,27 @@ export async function actOnElement(tabId: number, options: ActOptions): Promise<
 
         case 'type': {
           const val = opts.value ?? '';
+          const elType = ((el as HTMLInputElement).type || '').toLowerCase();
+          const elAuto = (el.getAttribute('autocomplete') || '').toLowerCase();
+          const elName = ((el as HTMLInputElement).name || '').toLowerCase();
+          const elId = (el.id || '').toLowerCase();
+          const elPlaceholder = ((el as HTMLInputElement).placeholder || '').toLowerCase();
+          const elAria = (el.getAttribute('aria-label') || '').toLowerCase();
+          const fieldDesc = `${elType} ${elAuto} ${elName} ${elId} ${elPlaceholder} ${elAria}`;
+          const isSensitiveEl =
+            elType === 'password' ||
+            /(?:password|passwd|pwd|passcode|pin|otp|2fa|cvv|cvc|cc-number|cc-csc|card.?num|routing|bank.?acc|iban|swift|upi|vpa|seed.?phrase|private.?key|api.?key|secret|token|ssn)/i.test(fieldDesc);
+
+          if (isSensitiveEl && !opts.allowSensitive) {
+            return {
+              success: false,
+              didStateChange: false,
+              resultingUrl: window.location.href,
+              details: `Refused to type into sensitive field "${opts.target}" without explicit HITL approval.`,
+              error: 'SECURITY_BLOCKED: Sensitive field (password / payment) requires explicit user confirmation.',
+            };
+          }
+
           el.focus();
           const firstChar = val.slice(-1) || 'a';
           el.dispatchEvent(new KeyboardEvent('keydown', { key: firstChar, code: `Key${firstChar.toUpperCase()}`, bubbles: true }));
@@ -217,7 +241,8 @@ export async function actOnElement(tabId: number, options: ActOptions): Promise<
               }
             }
           }
-          actionDesc = `Typed "${val}" into "${opts.target}"${opts.submitWithEnter ? ' and submitted with Enter' : ''}.`;
+          const safeDisplayVal = isSensitiveEl ? `[REDACTED, ${val.length} chars]` : `"${val}"`;
+          actionDesc = `Typed ${safeDisplayVal} into "${opts.target}"${opts.submitWithEnter ? ' and submitted with Enter' : ''}.`;
           break;
         }
 

@@ -9,7 +9,7 @@ export async function waitForDOMSettle(tabId: number, maxWaitMs = 1200): Promise
       target: { tabId },
       func: (timeout: number) => {
         return new Promise<void>((resolve) => {
-          let timer: number;
+          const timer: number = window.setTimeout(() => done(), timeout);
           let observer: MutationObserver | null = null;
 
           const done = () => {
@@ -17,8 +17,6 @@ export async function waitForDOMSettle(tabId: number, maxWaitMs = 1200): Promise
             clearTimeout(timer);
             resolve();
           };
-
-          timer = window.setTimeout(done, timeout);
 
           // If document is not complete yet, wait for load
           if (document.readyState !== 'complete') {

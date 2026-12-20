@@ -31,3 +31,8 @@ test-results/
 Thumbs.db
 desktop.ini
 *.log
+
+# Local UI backups & OpenFilm cache / duplicate render
+backups/
+promo-film/.openfilm/
+promo-film/*.mp4
