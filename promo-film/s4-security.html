@@ -2,159 +2,629 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>NIM Agent — Security-First Engineering</title>
+<title>Shot 4 — Trust</title>
 <link rel="stylesheet" href="styles.css">
 <style>
-  .layout {
+  .caption-bar {
     position: absolute;
-    inset: 120px 96px 96px;
-    display: grid;
-    grid-template-columns: 0.92fr 1.08fr;
-    gap: 58px;
-    align-items: center;
-    z-index: 10;
+    left: 160px;
+    top: 34px;
+    right: 160px;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    z-index: 30;
   }
-  .left { display: flex; flex-direction: column; gap: 26px; }
-  .stat-pill {
-    margin-top: 14px;
-    border-radius: 24px;
-    padding: 26px 32px;
-    background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(6, 182, 212, 0.12));
-    border: 1px solid rgba(52, 211, 153, 0.45);
-    display: inline-flex;
+  /* Checkout page mock inside viewport */
+  .checkout-page {
+    position: absolute;
+    inset: 0;
+    padding: 40px 56px;
+    background: #0e0f14;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .co-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  .co-grid {
+    display: grid;
+    grid-template-columns: 1.15fr 0.85fr;
+    gap: 28px;
+    flex: 1;
+    align-content: start;
+  }
+  .co-card {
+    border-radius: 12px;
+    background: #14151b;
+    border: 1px solid var(--border);
+    padding: 22px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .co-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+  .co-input {
+    height: 44px;
+    border-radius: 9px;
+    background: #0c0d11;
+    border: 1px solid var(--border-strong);
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 14px;
+    color: var(--ink);
+  }
+  .co-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  .co-total-line {
+    display: flex;
+    justify-content: space-between;
+    font-size: 14px;
+    color: var(--ink-2);
+  }
+  /* Approval prompt inside NIM side panel */
+  .approval-card {
+    border-radius: 14px;
+    background: var(--amber-soft);
+    border: 1px solid var(--amber-rim);
+    padding: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .approval-card.approved {
+    background: var(--accent-soft);
+    border-color: var(--accent-rim);
+  }
+  .approval-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .approval-pill {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(245, 158, 11, 0.16);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.36);
+  }
+  .approval-card.approved .approval-pill {
+    background: rgba(16, 185, 129, 0.16);
+    color: #34d399;
+    border-color: rgba(52, 211, 153, 0.42);
+  }
+  .approval-meta {
+    display: flex;
     flex-direction: column;
     gap: 6px;
-    width: fit-content;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: rgba(9, 9, 11, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 12px;
   }
-  .stat-num {
-    font-size: 52px;
-    font-weight: 800;
-    letter-spacing: -0.03em;
-    color: #ecfdf5;
-  }
-  .stat-lbl {
-    font-family: var(--font-mono);
-    font-size: 18px;
-    letter-spacing: 0.1em;
-    color: var(--emerald-bright);
-    text-transform: uppercase;
-  }
-  .rows {
+  .approval-kv {
     display: flex;
-    flex-direction: column;
-    gap: 20px;
+    justify-content: space-between;
+    gap: 10px;
   }
-  .sec-row {
-    border-radius: 24px;
-    padding: 26px 30px;
+  .approval-k { color: var(--ink-3); }
+  .approval-v { color: var(--ink); font-family: var(--mono); font-size: 11.5px; }
+  .approval-actions {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+    gap: 8px;
+    margin-top: 2px;
+  }
+  .btn-ghost {
+    height: 36px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border-strong);
+    color: var(--ink-2);
+    font-size: 12.5px;
+    font-weight: 550;
     display: flex;
     align-items: center;
-    gap: 22px;
+    justify-content: center;
   }
-  .check {
-    width: 48px;
-    height: 48px;
+  .btn-approve {
+    height: 36px;
+    border-radius: 9px;
+    background: #f59e0b;
+    color: #09090b;
+    font-size: 12.5px;
+    font-weight: 650;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .btn-approve.done {
+    background: #10b981;
+    color: #06120e;
+  }
+  /* Beat 2: Local architecture diagram */
+  .arch-layer {
+    position: absolute;
+    inset: 0;
+    background: #0d0e12;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 44px;
+    padding: 48px;
+  }
+  .arch-row {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    width: 100%;
+    max-width: 920px;
+    justify-content: center;
+  }
+  .arch-node {
+    width: 280px;
+    padding: 24px 26px;
     border-radius: 14px;
-    background: rgba(16, 185, 129, 0.18);
-    border: 1px solid rgba(52, 211, 153, 0.5);
-    color: #34d399;
+    background: #14151b;
+    border: 1px solid var(--border-strong);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .arch-node.muted {
+    background: #101116;
+    border-style: dashed;
+    border-color: rgba(255, 255, 255, 0.12);
+    width: 460px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 24px;
+  }
+  .arch-title {
+    font-size: 17px;
+    font-weight: 620;
+    color: var(--ink);
+    letter-spacing: -0.015em;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .arch-title img {
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    object-fit: cover;
+  }
+  .arch-sub {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--ink-3);
+    line-height: 1.5;
+  }
+  .arch-link {
+    width: 210px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+  }
+  .arch-line {
+    width: 100%;
+    height: 2px;
+    background: var(--accent);
+    transform-origin: 0% 50%;
+  }
+  .arch-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--accent-bright);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .strike-x {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-3);
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: #181920;
+    border: 1px solid var(--border);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+  }
+  /* Beat 3: Incognito view */
+  .incog-layer {
+    position: absolute;
+    inset: 0;
+    background: #121215;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    text-align: center;
+    padding: 48px;
+  }
+  .incog-mark {
+    width: 64px;
+    height: 64px;
+    border-radius: 999px;
+    background: #1e1e24;
+    border: 1px solid rgba(255, 255, 255, 0.14);
     display: grid;
     place-items: center;
-    font-size: 26px;
-    font-weight: 800;
-    flex-shrink: 0;
   }
-  .row-title { font-size: 29px; font-weight: 700; color: var(--ink); }
-  .row-sub { font-size: 20px; color: var(--ink-muted); margin-top: 4px; }
+  .incog-banner {
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #17171c;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    font-size: 12.5px;
+    color: var(--ink-2);
+    line-height: 1.48;
+  }
+  .incog-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #232329;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    font-family: var(--mono);
+    font-size: 11px;
+    color: #d4d4d8;
+    margin-right: 4px;
+  }
 </style>
 </head>
 <body>
-<div class="stage">
-  <div class="bg-grid"></div>
-  <div class="orb orb-emerald" id="orb1" style="width:620px;height:620px;left:120px;top:180px;"></div>
-  <div class="orb orb-cyan" id="orb2" style="width:540px;height:540px;right:140px;bottom:100px;"></div>
-  <div id="particles"></div>
+<div class="stage" id="stage">
+  <div class="backdrop-tone"></div>
 
-  <div class="chrome-top">
-    <div class="brand-mark"><img src="assets/logo.jpg" alt=""><span>NIM AGENT</span></div>
-    <div class="brand-ver">SECURITY · VERIFIED</div>
-  </div>
-
-  <div class="layout">
-    <div class="left">
-      <div class="eyebrow" id="eye"><span class="eyebrow-bar"></span>Hardened by Default</div>
-      <h2 class="headline grad-text" id="head">Fail-closed.<br>Every single layer.</h2>
-      <p class="subhead" id="sub">Zero telemetry, zero silent overrides, and strict local privacy boundaries.</p>
-
-      <div class="stat-pill" id="stat">
-        <div class="stat-num" id="statNum">61/61 Files · 506 Tests</div>
-        <div class="stat-lbl">Vitest Green · 3/3 Playwright E2E</div>
-      </div>
+  <div class="camera" id="cam">
+    <div class="caption-bar">
+      <h1 class="editorial-h2" style="font-size:44px;">
+        <span class="mask-line"><span id="headline">Asks before it pays.</span></span>
+      </h1>
+      <div class="editorial-kicker" id="kicker">Payment Guard · Human approval</div>
     </div>
 
-    <div class="rows">
-      <div class="glass sec-row" id="r0">
-        <div class="check">✓</div>
-        <div>
-          <div class="row-title">Payment Guard + Value Provenance</div>
-          <div class="row-sub">Masked HITL approvals &amp; double confirmation for external sources</div>
+    <div class="browser-shell" id="browser">
+      <div id="browserHeader"></div>
+
+      <div class="browser-body">
+        <div class="web-viewport" id="viewport">
+          <!-- Beat 1: Checkout page with masked card -->
+          <div class="checkout-page" id="payLayer">
+            <div class="co-header">
+              <div>
+                <div style="font-size:19px;font-weight:620;color:var(--ink);">Checkout</div>
+                <div class="mono-tag" style="color:var(--ink-3);margin-top:3px;">store.example.com · TLS verified</div>
+              </div>
+              <div class="mono-tag" style="padding:5px 10px;border-radius:7px;background:var(--amber-soft);border:1px solid var(--amber-rim);color:#fbbf24;">Protected field</div>
+            </div>
+            <div class="co-grid">
+              <div class="co-card">
+                <div class="co-label">Card number</div>
+                <div class="co-input" id="cardField">
+                  <span id="cardValue">•••• •••• •••• ••••</span>
+                  <span class="mono-tag" style="color:var(--ink-4);" id="cardState">waiting</span>
+                </div>
+                <div class="co-row">
+                  <div>
+                    <div class="co-label" style="margin-bottom:8px;">Expiry</div>
+                    <div class="co-input"><span>08 / 29</span></div>
+                  </div>
+                  <div>
+                    <div class="co-label" style="margin-bottom:8px;">CVC</div>
+                    <div class="co-input"><span>•••</span></div>
+                  </div>
+                </div>
+                <div>
+                  <div class="co-label" style="margin-bottom:8px;">Cardholder</div>
+                  <div class="co-input"><span>M. Ali</span></div>
+                </div>
+              </div>
+              <div class="co-card" style="gap:14px;">
+                <div class="co-label">Order summary</div>
+                <div class="co-total-line"><span>Workspace Pro (monthly)</span><span class="mono-tag" style="color:var(--ink);">$24.00</span></div>
+                <div class="co-total-line"><span>Tax</span><span class="mono-tag" style="color:var(--ink);">$0.00</span></div>
+                <div style="height:1px;background:var(--border);margin:4px 0;"></div>
+                <div class="co-total-line" style="font-size:16px;font-weight:620;color:var(--ink);"><span>Total due</span><span class="mono-tag" style="font-size:15px;">$24.00</span></div>
+                <div style="margin-top:auto;font-size:12px;line-height:1.5;color:var(--ink-3);">
+                  Sensitive fields pause execution and show the exact destination domain before typing.
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Beat 2: Local-only architecture -->
+          <div class="arch-layer" id="archLayer" style="opacity:0;">
+            <div class="arch-row">
+              <div class="arch-node" id="nodeBrowser">
+                <div class="arch-title"><img src="assets/logo.jpg" alt="">Your Browser</div>
+                <div class="arch-sub">Runs locally in MV3<br>Keys &amp; history stay on device</div>
+              </div>
+              <div class="arch-link">
+                <div class="arch-label" id="linkLabel">Direct API</div>
+                <div class="arch-line" id="linkLine"></div>
+              </div>
+              <div class="arch-node" id="nodeProvider">
+                <div class="arch-title">Your Provider</div>
+                <div class="arch-sub">NIM · Gemini · OpenAI<br>Groq · or local Ollama</div>
+              </div>
+            </div>
+            <div class="arch-node muted" id="nodeBlocked">
+              <div>
+                <div class="arch-title" style="color:var(--ink-3);text-decoration:line-through;">External Server / Telemetry</div>
+                <div class="arch-sub">No relay, no cloud database, no tracking</div>
+              </div>
+              <div class="strike-x">None</div>
+            </div>
+          </div>
+
+          <!-- Beat 3: Incognito hard stop -->
+          <div class="incog-layer" id="incogLayer" style="opacity:0;">
+            <div class="incog-mark">
+              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#e4e4e7" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12h18"/>
+                <path d="M6.5 12L8.3 6.5A1.5 1.5 0 0 1 9.7 5.5h4.6a1.5 1.5 0 0 1 1.4 1L17.5 12"/>
+                <circle cx="8.5" cy="16.5" r="2.5"/>
+                <circle cx="15.5" cy="16.5" r="2.5"/>
+                <path d="M11 16.5h2"/>
+              </svg>
+            </div>
+            <div style="font-size:28px;font-weight:620;letter-spacing:-0.025em;color:var(--ink);">Incognito — nothing written to disk.</div>
+            <div style="font-size:15px;color:var(--ink-3);max-width:460px;line-height:1.5;">
+              Zero writes to storage, IndexedDB, logs, or saved history while browsing privately.
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="glass sec-row" id="r1">
-        <div class="check">✓</div>
-        <div>
-          <div class="row-title">CDP Tiers T0–T3 + Payload Hash Binding</div>
-          <div class="row-sub">Single chokepoint, opt-in toggle &amp; TOCTOU tamper detection</div>
-        </div>
-      </div>
-      <div class="glass sec-row" id="r2">
-        <div class="check">✓</div>
-        <div>
-          <div class="row-title">XML Prompt-Injection Quarantine</div>
-          <div class="row-sub">System-channel isolation &amp; passive extraction OFF by default</div>
-        </div>
-      </div>
-      <div class="glass sec-row" id="r3">
-        <div class="check">✓</div>
-        <div>
-          <div class="row-title">Universal Incognito Hard Stop</div>
-          <div class="row-sub">Zero writes to storage, IndexedDB, logs or checkpoints in incognito</div>
-        </div>
+
+        <div id="panelMount" style="display:flex;"></div>
       </div>
     </div>
   </div>
-
-  <div class="shot-index">04 / 05</div>
-  <div class="film-progress-track"><div class="film-progress-fill" id="prog"></div></div>
-  <div class="vignette"></div>
 </div>
 
 <script type="module">
-import { seg, buildParticles, updateParticles, updateProgress, applyReveal } from "./film-utils.js";
+import {
+  seg, lerp, spring, easeOutExpo, easeInCubic,
+  maskedLineReveal, applyCursor, applyCamera, mountGrain,
+} from "./film-utils.js";
+import {
+  browserHeaderMarkup, nimPanelMarkup, createCursorLayer,
+} from "./browser-mock.js";
 
-const particles = buildParticles(document.getElementById("particles"), 20, 47);
-const eye = document.getElementById("eye");
-const head = document.getElementById("head");
-const sub = document.getElementById("sub");
-const stat = document.getElementById("stat");
-const prog = document.getElementById("prog");
-const rows = [0,1,2,3].map((i) => document.getElementById(`r${i}`));
+const stage = document.getElementById("stage");
+mountGrain(stage, 0.038);
+
+document.getElementById("browserHeader").innerHTML = browserHeaderMarkup({
+  tabs: [
+    { id: "t1", title: "Dashboard — Docs", dot: "#52525b" },
+    { id: "t2", title: "Design Drafts", dot: "#3f3f46" },
+    { id: "t3", title: "Checkout — Store", dot: "#f59e0b", active: true },
+  ],
+  url: "store.example.com/checkout",
+});
+
+document.getElementById("panelMount").innerHTML = nimPanelMarkup({
+  activeDock: "Chat",
+  inputText: "Ask or command this page…",
+  feedHtml: `
+    <div id="panelPay">
+      <div class="nim-msg-user" style="margin-bottom:11px;">Complete checkout with my saved card ending 4242.</div>
+      <div class="approval-card" id="approvalCard">
+        <div class="approval-head">
+          <div style="font-size:13px;font-weight:620;color:var(--ink);" id="approvalTitle">Approval required</div>
+          <span class="approval-pill" id="approvalPill">Paused</span>
+        </div>
+        <div class="approval-meta">
+          <div class="approval-kv"><span class="approval-k">Domain</span><span class="approval-v">store.example.com</span></div>
+          <div class="approval-kv"><span class="approval-k">Field</span><span class="approval-v">Card number</span></div>
+          <div class="approval-kv"><span class="approval-k">Value</span><span class="approval-v">•••• •••• •••• 4242</span></div>
+          <div class="approval-kv"><span class="approval-k">Source</span><span class="approval-v" style="color:var(--accent-bright);">You typed this</span></div>
+        </div>
+        <div class="approval-actions">
+          <div class="btn-ghost">Cancel</div>
+          <div class="btn-approve" id="approveBtn">Approve once</div>
+        </div>
+      </div>
+    </div>
+    <div id="panelLocal" style="display:none;flex-direction:column;gap:10px;margin-top:12px;">
+      <div style="font-size:13px;font-weight:600;color:var(--ink);">Direct from your browser</div>
+      <div class="nim-step"><span class="nim-step-badge">1</span><span>No NIM server in the middle</span></div>
+      <div class="nim-step"><span class="nim-step-badge">2</span><span>Switch to Ollama for 100% offline</span></div>
+    </div>
+    <div id="panelIncog" style="display:none;flex-direction:column;gap:10px;margin-top:12px;">
+      <div class="incog-banner">
+        <strong style="color:var(--ink);display:block;margin-bottom:4px;">Incognito active</strong>
+        Ephemeral memory only. Closing this window clears everything automatically.
+      </div>
+    </div>
+  `,
+});
+
+const cam = document.getElementById("cam");
+const browserTop = document.querySelector(".browser-top");
+const browserToolbar = document.querySelector(".browser-toolbar");
+const omniText = document.getElementById("omniText");
+const headline = document.getElementById("headline");
+const kicker = document.getElementById("kicker");
+const payLayer = document.getElementById("payLayer");
+const archLayer = document.getElementById("archLayer");
+const incogLayer = document.getElementById("incogLayer");
+const panelPay = document.getElementById("panelPay");
+const panelLocal = document.getElementById("panelLocal");
+const panelIncog = document.getElementById("panelIncog");
+const approvalCard = document.getElementById("approvalCard");
+const approvalTitle = document.getElementById("approvalTitle");
+const approvalPill = document.getElementById("approvalPill");
+const approveBtn = document.getElementById("approveBtn");
+const cardField = document.getElementById("cardField");
+const cardValue = document.getElementById("cardValue");
+const cardState = document.getElementById("cardState");
+const nodeBrowser = document.getElementById("nodeBrowser");
+const nodeProvider = document.getElementById("nodeProvider");
+const nodeBlocked = document.getElementById("nodeBlocked");
+const linkLine = document.getElementById("linkLine");
+const linkLabel = document.getElementById("linkLabel");
+const tabDot3 = document.querySelector('[data-tab-id="t3"] .btab-fav');
+const tabTitle3 = document.querySelector('[data-tab-id="t3"] .btab-title');
+const cursor = createCursorLayer(cam);
+
+const BEATS = [
+  { h: "Asks before it pays.", k: "Payment Guard · Human approval" },
+  { h: "Stays in your browser.", k: "Direct to provider · Zero backend" },
+  { h: "Incognito saves nothing.", k: "Ephemeral mode · Hard stop" },
+];
+
+// Measure Approve button once fonts settle so cursor lands dead-center
+let approveCenter = { x: 1648, y: 500 };
 
 window.film = {
-  duration: 4.5,
-  ready: Promise.all([document.fonts.ready]),
+  duration: 5.0,
+  ready: Promise.all([
+    document.fonts.ready,
+    ...Array.from(document.images).map((img) =>
+      img.complete ? Promise.resolve() : new Promise((r) => { img.onload = img.onerror = r; })
+    ),
+  ]).then(() => {
+    const r = approveBtn.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      approveCenter = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }
+  }),
   frame(t) {
-    updateParticles(particles, t);
-    updateProgress(prog, 15.5, t, 24);
+    // 3 beats: 0..1.85 (pay), 1.85..3.45 (local), 3.45..5.0 (incognito)
+    const idx = t < 1.85 ? 0 : t < 3.45 ? 1 : 2;
+    const bStart = idx === 0 ? 0 : idx === 1 ? 1.85 : 3.45;
+    const bDur = idx === 0 ? 1.85 : idx === 1 ? 1.6 : 1.55;
+    const lt = t - bStart;
 
-    applyReveal(eye, seg(t, 0.05, 0.5), { yFrom: 18 });
-    applyReveal(head, seg(t, 0.16, 0.65), { yFrom: 38 });
-    applyReveal(sub, seg(t, 0.42, 0.6), { yFrom: 22 });
-    applyReveal(stat, seg(t, 0.72, 0.7), { yFrom: 28, scaleFrom: 0.94 });
-
-    rows.forEach((row, i) => {
-      applyReveal(row, seg(t, 0.48 + i * 0.24, 0.68), { yFrom: 36, scaleFrom: 0.95 });
+    headline.textContent = BEATS[idx].h;
+    kicker.textContent = BEATS[idx].k;
+    maskedLineReveal(headline, lt, 0.0, 0.42, {
+      exitStart: idx < 2 ? bDur - 0.22 : null,
+      exitDur: 0.2,
     });
+    kicker.style.opacity = (
+      easeOutExpo(seg(lt, 0.06, 0.34)) * (idx < 2 ? 1 - easeInCubic(seg(lt, bDur - 0.22, 0.2)) : 1)
+    ).toFixed(3);
+
+    // Subtle continuous virtual camera
+    const s = 1.0 + Math.sin(seg(t, 0, 5.0) * Math.PI) * 0.016;
+    applyCamera(cam, {
+      scale: s,
+      x: Math.sin(t * 0.52) * 5,
+      y: Math.cos(t * 0.45) * 3,
+      rotate: Math.sin(t * 0.38) * 0.12,
+    });
+
+    // Beat 1: Approval & masked fill
+    const p1 = idx === 0 ? 1 - easeInCubic(seg(lt, 1.62, 0.22)) : 0;
+    payLayer.style.opacity = p1.toFixed(3);
+    panelPay.style.display = idx === 0 ? "block" : "none";
+    panelPay.style.opacity = p1.toFixed(3);
+
+    const cardIn = spring(t, 0.14, { stiffness: 210, damping: 22 });
+    approvalCard.style.transform = `translate3d(0, ${lerp(18, 0, Math.min(1.06, cardIn)).toFixed(1)}px, 0)`;
+
+    const approved = t >= 1.18;
+    const pressP = t >= 1.1 && t <= 1.26 ? (t < 1.17 ? seg(t, 1.1, 0.07) : 1 - seg(t, 1.17, 0.09)) : 0;
+    approveBtn.style.transform = `scale(${lerp(1, 0.92, pressP).toFixed(3)})`;
+    approvalCard.classList.toggle("approved", approved);
+    approveBtn.classList.toggle("done", approved);
+    approvalTitle.textContent = approved ? "Filled once" : "Approval required";
+    approvalPill.textContent = approved ? "Approved" : "Paused";
+    approveBtn.textContent = approved ? "✓ Approved" : "Approve once";
+    cardValue.textContent = approved ? "•••• •••• •••• 4242" : "•••• •••• •••• ••••";
+    cardState.textContent = approved ? "masked" : "waiting";
+    cardState.style.color = approved ? "#34d399" : "#52525b";
+    cardField.style.borderColor = approved ? "rgba(52,211,153,0.45)" : "rgba(255,255,255,0.14)";
+
+    // Beat 2: Local-only diagram
+    const p2In = idx === 1 ? easeOutExpo(seg(lt, 0.0, 0.32)) : 0;
+    const p2Out = idx === 1 ? easeInCubic(seg(lt, 1.38, 0.22)) : 1;
+    const p2 = idx === 1 ? p2In * (1 - p2Out) : 0;
+    archLayer.style.opacity = p2.toFixed(3);
+    panelLocal.style.display = idx === 1 ? "flex" : "none";
+    panelLocal.style.opacity = p2.toFixed(3);
+    if (idx === 1) {
+      const nb = spring(lt, 0.05, { stiffness: 210, damping: 22 });
+      const np = spring(lt, 0.24, { stiffness: 210, damping: 22 });
+      const ln = easeOutExpo(seg(lt, 0.2, 0.42));
+      const bl = easeOutExpo(seg(lt, 0.45, 0.4));
+      nodeBrowser.style.transform = `translate3d(${lerp(-18, 0, Math.min(1.04, nb)).toFixed(1)}px, 0, 0)`;
+      nodeProvider.style.transform = `translate3d(${lerp(18, 0, Math.min(1.04, np)).toFixed(1)}px, 0, 0)`;
+      linkLine.style.transform = `scaleX(${ln.toFixed(3)})`;
+      linkLabel.style.opacity = ln.toFixed(3);
+      nodeBlocked.style.opacity = bl.toFixed(3);
+      nodeBlocked.style.transform = `translate3d(0, ${lerp(14, 0, bl).toFixed(1)}px, 0)`;
+    }
+
+    // Beat 3: Incognito mode
+    const p3 = idx === 2 ? easeOutExpo(seg(lt, 0.0, 0.36)) : 0;
+    incogLayer.style.opacity = p3.toFixed(3);
+    panelIncog.style.display = idx === 2 ? "flex" : "none";
+    panelIncog.style.opacity = p3.toFixed(3);
+
+    // Subtle browser chrome switch across beats
+    if (idx === 0) {
+      browserTop.style.background = "#111114";
+      browserToolbar.style.background = "#18181c";
+      omniText.innerHTML = "store.example.com/checkout";
+      tabDot3.style.background = "#f59e0b";
+      tabTitle3.textContent = "Checkout — Store";
+    } else if (idx === 1) {
+      browserTop.style.background = "#111114";
+      browserToolbar.style.background = "#18181c";
+      omniText.innerHTML = "chrome-extension://nim-agent/local";
+      tabDot3.style.background = "#10b981";
+      tabTitle3.textContent = "NIM Agent · Local";
+    } else {
+      browserTop.style.background = "#16161a";
+      browserToolbar.style.background = "#1c1c22";
+      omniText.innerHTML = '<span class="incog-chip">Incognito</span>New private tab';
+      tabDot3.style.background = "#71717a";
+      tabTitle3.textContent = "Private Session";
+    }
+
+    // Cursor matches Shot 3 end (1716, 230) -> clicks Approve -> rests calmly
+    applyCursor(cursor.el, cursor.ripple, t, [
+      { t: 0, x: 1716, y: 230 },
+      { t: 0.72, x: approveCenter.x - 10, y: approveCenter.y - 6 },
+      { t: 1.15, x: approveCenter.x, y: approveCenter.y, click: true },
+      { t: 2.3, x: 1020, y: 540 },
+      { t: 5.0, x: 960, y: 540 },
+    ]);
   },
 };
 </script>

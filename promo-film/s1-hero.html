@@ -2,132 +2,227 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>NIM Agent — Hero</title>
+<title>Shot 1 — Hook</title>
 <link rel="stylesheet" href="styles.css">
 <style>
-  .hero-wrap {
+  .caption-bar {
     position: absolute;
-    inset: 0;
+    left: 160px;
+    top: 34px;
+    right: 160px;
     display: flex;
-    flex-direction: column;
+    align-items: baseline;
+    justify-content: space-between;
+    z-index: 30;
+  }
+  .hook-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--ink-2);
+  }
+  .hook-brand img {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    object-fit: cover;
+  }
+  .key-overlay {
+    position: absolute;
+    left: 50%;
+    top: 52%;
+    margin-left: -210px;
+    margin-top: -40px;
+    width: 420px;
+    display: flex;
     align-items: center;
     justify-content: center;
-    gap: 28px;
-    z-index: 10;
-    text-align: center;
-    padding: 0 120px;
+    gap: 14px;
+    z-index: 50;
+    pointer-events: none;
   }
-  .logo-ring {
-    width: 170px;
-    height: 170px;
-    border-radius: 42px;
-    padding: 6px;
-    background: linear-gradient(135deg, rgba(16, 185, 129, 0.85), rgba(6, 182, 212, 0.78), rgba(139, 92, 246, 0.82));
-    box-shadow: 0 28px 90px rgba(16, 185, 129, 0.35), 0 0 120px rgba(6, 182, 212, 0.25);
+  .key-plus {
+    font-family: var(--mono);
+    font-size: 20px;
+    color: var(--ink-3);
   }
-  .logo-ring img {
-    width: 100%;
-    height: 100%;
-    border-radius: 36px;
-    object-fit: cover;
-    display: block;
-  }
-  .hero-title {
-    font-size: 132px;
-    font-weight: 800;
-    letter-spacing: -0.045em;
-    line-height: 0.96;
-  }
-  .hero-tagline {
-    font-size: 38px;
-    font-weight: 500;
-    color: var(--ink-soft);
-    letter-spacing: -0.015em;
-  }
-  .hero-badges {
+  .panel-wrap {
+    position: relative;
+    width: 408px;
+    flex-shrink: 0;
+    overflow: hidden;
     display: flex;
-    gap: 18px;
-    margin-top: 8px;
-    flex-wrap: wrap;
-    justify-content: center;
+  }
+  .panel-slide {
+    width: 408px;
+    height: 100%;
+    display: flex;
+    will-change: transform;
+  }
+  .welcome-empty {
+    margin-top: 84px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 0 8px;
   }
 </style>
 </head>
 <body>
-<div class="stage">
-  <div class="bg-grid" id="grid"></div>
-  <div class="orb orb-emerald" id="orb1" style="width:680px;height:680px;left:180px;top:100px;"></div>
-  <div class="orb orb-cyan" id="orb2" style="width:620px;height:620px;right:160px;top:240px;"></div>
-  <div class="orb orb-iris" id="orb3" style="width:520px;height:520px;left:680px;bottom:40px;"></div>
-  <div id="particles"></div>
+<div class="stage" id="stage">
+  <div class="backdrop-tone" id="bgTone"></div>
 
-  <div class="chrome-top">
-    <div class="brand-mark"><img src="assets/logo.jpg" alt=""><span>NIM AGENT</span></div>
-    <div class="brand-ver">v1.6.0 · MV3</div>
-  </div>
+  <div class="camera" id="cam">
+    <div class="caption-bar">
+      <h1 class="editorial-h2" style="font-size:44px;">
+        <span class="mask-line"><span id="headline">A browser agent that actually does things.</span></span>
+      </h1>
+      <div class="hook-brand" id="brand">
+        <img src="assets/logo.jpg" alt="">
+        <span>NIM Agent</span>
+        <span class="mono-tag" style="color:var(--ink-4);">v1.6.0</span>
+      </div>
+    </div>
 
-  <div class="hero-wrap">
-    <div class="logo-ring" id="logo"><img src="assets/logo.jpg" alt="NIM Agent logo"></div>
-    <div class="eyebrow" id="eyebrow"><span class="eyebrow-bar"></span>Autonomous Browser AI<span class="eyebrow-bar"></span></div>
-    <h1 class="hero-title grad-text" id="title">NIM AGENT</h1>
-    <p class="hero-tagline" id="tagline">Your browser, <span class="grad-emerald-cyan" style="font-weight:700;">understood.</span> Zero backend.</p>
-    <div class="hero-badges" id="badges">
-      <div class="pill"><span class="dot"></span>Chrome · Edge · Brave</div>
-      <div class="pill"><span class="dot dot-cyan"></span>Manifest V3</div>
-      <div class="pill"><span class="dot dot-iris"></span>NVIDIA NIM · Gemini · OpenAI · Groq · Ollama</div>
+    <div class="browser-shell" id="browser">
+      <div id="browserHeader"></div>
+      <div class="browser-body">
+        <div class="web-viewport" id="viewport"></div>
+        <div class="panel-wrap" id="panelWrap">
+          <div class="panel-slide" id="panelSlide"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="key-overlay" id="keyOverlay">
+      <div class="keycap" id="kAlt">Alt</div>
+      <span class="key-plus">+</span>
+      <div class="keycap" id="kShift">Shift</div>
+      <span class="key-plus">+</span>
+      <div class="keycap" id="kN">N</div>
     </div>
   </div>
-
-  <div class="shot-index">01 / 05</div>
-  <div class="film-progress-track"><div class="film-progress-fill" id="prog"></div></div>
-  <div class="vignette"></div>
 </div>
 
 <script type="module">
-import { seg, easeOutQuint, easeOutBack, lerp, buildParticles, updateParticles, updateProgress, applyReveal } from "./film-utils.js";
+import {
+  seg, lerp, spring, easeOutExpo, easeInCubic,
+  maskedLineReveal, applyCursor, applyCamera, mountGrain,
+} from "./film-utils.js";
+import {
+  browserHeaderMarkup, nimPanelMarkup, clutteredPageMarkup, createCursorLayer,
+} from "./browser-mock.js";
 
-const particles = buildParticles(document.getElementById("particles"), 26, 7);
-const logo = document.getElementById("logo");
-const eyebrow = document.getElementById("eyebrow");
-const title = document.getElementById("title");
-const tagline = document.getElementById("tagline");
-const badges = document.getElementById("badges");
-const orb1 = document.getElementById("orb1");
-const orb2 = document.getElementById("orb2");
-const orb3 = document.getElementById("orb3");
-const grid = document.getElementById("grid");
-const prog = document.getElementById("prog");
+const stage = document.getElementById("stage");
+mountGrain(stage, 0.038);
+
+const tabs = [
+  { id: "t1", title: "Dashboard — Docs", dot: "#52525b" },
+  { id: "t2", title: "Release Notes", dot: "#3f3f46" },
+  { id: "t3", title: "Hacker News", dot: "#71717a" },
+  { id: "t4", title: "API Pricing", dot: "#52525b" },
+  { id: "t5", title: "Design Drafts", dot: "#3f3f46" },
+  { id: "t6", title: "mohammedila812-NIM/NIM_AGENT", dot: "#10b981", active: true },
+];
+
+document.getElementById("browserHeader").innerHTML = browserHeaderMarkup({
+  tabs,
+  url: "docs.example.com/workspace/overview",
+});
+document.getElementById("viewport").innerHTML = clutteredPageMarkup();
+document.getElementById("panelSlide").innerHTML = nimPanelMarkup({
+  activeDock: "Chat",
+  inputText: "Ask or command this page…",
+  feedHtml: `
+    <div class="welcome-empty" id="welcomeBox">
+      <div style="font-size:19px;font-weight:620;letter-spacing:-0.02em;color:#f4f4f5;">Ready on this tab.</div>
+      <div style="font-size:13px;line-height:1.5;color:#787882;">Type a task, speak a command, or press <span class="mono-tag" style="color:#b4b4bd;">/</span> for workflows.</div>
+    </div>
+  `,
+});
+
+const cam = document.getElementById("cam");
+const browser = document.getElementById("browser");
+const panelWrap = document.getElementById("panelWrap");
+const panelSlide = document.getElementById("panelSlide");
+const welcomeBox = document.getElementById("welcomeBox");
+const headline = document.getElementById("headline");
+const brand = document.getElementById("brand");
+const keyOverlay = document.getElementById("keyOverlay");
+const keys = [
+  document.getElementById("kAlt"),
+  document.getElementById("kShift"),
+  document.getElementById("kN"),
+];
+const extIcon = document.getElementById("extIcon");
+const cursor = createCursorLayer(cam);
 
 window.film = {
-  duration: 4.5,
-  ready: Promise.all([document.fonts.ready]),
+  duration: 4.0,
+  ready: Promise.all([
+    document.fonts.ready,
+    ...Array.from(document.images).map((img) =>
+      img.complete ? Promise.resolve() : new Promise((r) => { img.onload = img.onerror = r; })
+    ),
+  ]),
   frame(t) {
-    updateParticles(particles, t);
-    updateProgress(prog, 0, t, 24);
+    // Gentle camera push-in that lands cleanly at scale=1.0 for Shot 2 cut
+    const pushIn = lerp(1.035, 1.0, easeOutExpo(seg(t, 0, 1.6)));
+    const drift = Math.sin(t * 0.65) * 0.16;
+    const camX = lerp(-12, 0, seg(t, 0, 3.8));
+    const camY = lerp(8, 0, seg(t, 0, 3.8));
+    applyCamera(cam, { scale: pushIn, x: camX, y: camY, rotate: drift });
 
-    // Gentle ambient camera drift
-    grid.style.transform = `translate3d(0, ${(t * -12).toFixed(2)}px, 0) scale(${lerp(1, 1.05, t / 4.5).toFixed(4)})`;
-    orb1.style.transform = `translate3d(${(Math.sin(t * 0.9) * 45).toFixed(1)}px, ${(Math.cos(t * 0.7) * 32).toFixed(1)}px, 0)`;
-    orb2.style.transform = `translate3d(${(Math.cos(t * 0.8) * -42).toFixed(1)}px, ${(Math.sin(t * 0.6) * 28).toFixed(1)}px, 0)`;
-    orb3.style.transform = `translate3d(${(Math.sin(t * 0.65) * 36).toFixed(1)}px, ${(Math.cos(t * 0.9) * -22).toFixed(1)}px, 0)`;
+    // Subtle browser vertical settle on open
+    const bSettle = easeOutExpo(seg(t, 0, 0.9));
+    browser.style.transform = `translate3d(0, ${lerp(24, 0, bSettle).toFixed(2)}px, 0)`;
 
-    // Logo spring pop
-    const lp = seg(t, 0.05, 0.9);
-    const lb = easeOutBack(lp, 1.45);
-    logo.style.opacity = easeOutQuint(lp).toFixed(3);
-    logo.style.transform = `translate3d(0, ${lerp(36, 0, lb).toFixed(2)}px, 0) scale(${lerp(0.62, 1, lb).toFixed(4)})`;
+    // Editorial headline & tiny brand reveal
+    maskedLineReveal(headline, t, 0.18, 0.68);
+    const bp = easeOutExpo(seg(t, 0.45, 0.6));
+    brand.style.opacity = bp.toFixed(3);
+    brand.style.transform = `translate3d(0, ${lerp(14, 0, bp).toFixed(2)}px, 0)`;
 
-    applyReveal(eyebrow, seg(t, 0.35, 0.65), { yFrom: 22 });
-    applyReveal(title, seg(t, 0.5, 0.8), { yFrom: 48, scaleFrom: 0.94 });
-    applyReveal(tagline, seg(t, 0.95, 0.75), { yFrom: 28 });
-    applyReveal(badges, seg(t, 1.35, 0.8), { yFrom: 26 });
+    // Keycaps enter (0.75s), stagger press (1.15s..1.42s), exit fast (1.95s)
+    const kIn = spring(t, 0.72, { stiffness: 240, damping: 20 });
+    const kOut = easeInCubic(seg(t, 1.92, 0.28));
+    keyOverlay.style.opacity = (Math.min(1, seg(t, 0.72, 0.18)) * (1 - kOut)).toFixed(3);
+    keyOverlay.style.transform = `translate3d(0, ${lerp(28, 0, kIn) - kOut * 26}px, 0) scale(${(lerp(0.92, 1, kIn) * lerp(1, 0.95, kOut)).toFixed(4)})`;
 
-    // Subtle exit soften right before cut
-    const outP = seg(t, 4.1, 0.4);
-    const sceneScale = lerp(1, 1.03, outP);
-    const wrap = document.querySelector(".hero-wrap");
-    wrap.style.transform = `scale(${sceneScale.toFixed(4)})`;
-    wrap.style.opacity = (1 - outP * 0.35).toFixed(3);
+    keys.forEach((kEl, i) => {
+      const pressStart = 1.12 + i * 0.11;
+      const down = t >= pressStart && t <= pressStart + 0.32
+        ? (t < pressStart + 0.08 ? seg(t, pressStart, 0.08) : 1 - seg(t, pressStart + 0.08, 0.24))
+        : 0;
+      kEl.style.transform = `translate3d(0, ${(down * 7).toFixed(2)}px, 0)`;
+      kEl.style.borderColor = down > 0.2 ? "rgba(52,211,153,0.65)" : "rgba(255,255,255,0.16)";
+      kEl.style.color = down > 0.2 ? "#34d399" : "#f4f4f5";
+    });
+
+    // Side panel slides in with crisp spring physics starting right as "N" presses (t=1.42s)
+    const sp = spring(t, 1.42, { stiffness: 200, damping: 22 });
+    const pw = Math.max(0, Math.min(408, lerp(0, 408, sp)));
+    panelWrap.style.width = `${pw.toFixed(1)}px`;
+    panelSlide.style.transform = `translate3d(${lerp(408, 0, sp).toFixed(1)}px, 0, 0)`;
+
+    // Subtle toolbar icon highlight once panel opens
+    extIcon.style.borderColor = t > 1.42 ? "rgba(52,211,153,0.65)" : "rgba(255,255,255,0.14)";
+
+    // Welcome text resolves inside panel
+    const wp = easeOutExpo(seg(t, 1.88, 0.65));
+    welcomeBox.style.opacity = wp.toFixed(3);
+    welcomeBox.style.transform = `translate3d(0, ${lerp(18, 0, wp).toFixed(2)}px, 0)`;
+
+    // Cursor drifts gently over page then glides cleanly toward panel composer (ready for Shot 2!)
+    applyCursor(cursor.el, cursor.ripple, t, [
+      { t: 0, x: 740, y: 510 },
+      { t: 1.5, x: 820, y: 460 },
+      { t: 3.1, x: 1475, y: 865 },
+      { t: 4.0, x: 1500, y: 882 },
+    ]);
   },
 };
 </script>

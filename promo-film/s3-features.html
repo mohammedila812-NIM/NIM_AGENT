@@ -2,184 +2,495 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>NIM Agent — Superpower Grid</title>
+<title>Shot 3 — Superpowers</title>
 <link rel="stylesheet" href="styles.css">
 <style>
-  .wrap {
+  .caption-bar {
     position: absolute;
-    inset: 118px 96px 96px;
+    left: 160px;
+    top: 34px;
+    right: 160px;
     display: flex;
-    flex-direction: column;
-    gap: 34px;
-    z-index: 10;
-  }
-  .header-row {
-    display: flex;
-    align-items: flex-end;
+    align-items: baseline;
     justify-content: space-between;
-    gap: 32px;
+    z-index: 30;
   }
-  .grid-6 {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 26px;
-    flex: 1;
+  /* Mini-demo popovers directly inside real UI */
+  .omni-drop {
+    position: absolute;
+    left: 72px;
+    right: 54px;
+    top: 40px;
+    border-radius: 12px;
+    background: #14151b;
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-pop);
+    padding: 8px;
+    z-index: 40;
   }
-  .feat-card {
-    border-radius: 28px;
-    padding: 34px 32px;
+  .omni-item {
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--ink-2);
     display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 16px;
+    align-items: center;
+    gap: 10px;
   }
-  .feat-icon {
-    width: 62px;
-    height: 62px;
-    border-radius: 18px;
-    display: grid;
-    place-items: center;
-    font-family: var(--font-mono);
-    font-size: 24px;
-    font-weight: 700;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-  }
-  .feat-title {
-    font-size: 32px;
-    font-weight: 750;
-    letter-spacing: -0.02em;
+  .omni-item.hi {
+    background: var(--accent-soft);
     color: var(--ink);
   }
-  .feat-desc {
-    font-size: 21px;
-    line-height: 1.4;
-    color: var(--ink-muted);
+  .slash-menu {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 168px;
+    border-radius: 12px;
+    background: #14151b;
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-pop);
+    padding: 6px;
+    z-index: 30;
   }
-  .theme-dots {
+  .slash-row {
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    color: var(--ink-2);
     display: flex;
-    gap: 10px;
-    margin-top: 4px;
+    justify-content: space-between;
   }
-  .t-dot {
-    width: 24px;
-    height: 24px;
+  .slash-row.hi {
+    background: var(--accent-soft);
+    color: var(--ink);
+  }
+  .chip-row {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .ctx-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: #1c1e26;
+    border: 1px solid var(--border-strong);
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink);
+  }
+  .macro-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(11, 12, 16, 0.96);
+    padding: 28px 36px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .macro-page-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .macro-table-row {
+    height: 36px;
+    border-radius: 8px;
+    background: #14151b;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .wave-mini {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 12px;
+    margin-left: 4px;
+    vertical-align: middle;
+  }
+  .wave-mini span {
+    width: 2px;
     border-radius: 999px;
-    border: 2px solid rgba(255,255,255,0.4);
+    background: var(--accent-bright);
+    height: 5px;
+    display: inline-block;
+  }
+  .rec-badge {
+    padding: 7px 13px;
+    border-radius: 999px;
+    background: rgba(14, 15, 20, 0.96);
+    border: 1px solid rgba(239, 68, 68, 0.45);
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink);
+  }
+  .rec-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    background: var(--danger);
+  }
+  .island {
+    position: absolute;
+    left: 24px;
+    bottom: 24px;
+    width: 240px;
+    border-radius: 20px;
+    background: rgba(14, 15, 20, 0.96);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-pop);
+    padding: 12px 14px;
+    color: var(--ink);
+    z-index: 35;
+    overflow: hidden;
+  }
+  .island-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .ring {
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    border: 2.5px solid rgba(255, 255, 255, 0.14);
+    border-top-color: var(--accent-bright);
+    flex-shrink: 0;
+  }
+  .island-steps {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--ink-2);
+  }
+  .theme-label {
+    position: absolute;
+    left: 24px;
+    bottom: 24px;
+    padding: 10px 16px;
+    border-radius: 12px;
+    background: rgba(14, 15, 20, 0.94);
+    border: 1px solid var(--border-strong);
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    z-index: 28;
+  }
+  .macro-btn {
+    position: absolute;
+    left: 220px;
+    top: 280px;
+    padding: 10px 18px;
+    border-radius: 9px;
+    background: #1b1d24;
+    border: 1px solid var(--border-strong);
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 550;
+  }
+  .macro-btn.b2 {
+    left: 440px;
+    top: 390px;
   }
 </style>
 </head>
 <body>
-<div class="stage">
-  <div class="bg-grid"></div>
-  <div class="orb orb-iris" id="orb1" style="width:650px;height:650px;left:640px;top:60px;"></div>
-  <div class="orb orb-emerald" id="orb2" style="width:580px;height:580px;right:80px;bottom:80px;"></div>
-  <div id="particles"></div>
+<div class="stage" id="stage">
+  <div class="backdrop-tone"></div>
 
-  <div class="chrome-top">
-    <div class="brand-mark"><img src="assets/logo.jpg" alt=""><span>NIM AGENT</span></div>
-    <div class="brand-ver">SUPERPOWERS</div>
-  </div>
-
-  <div class="wrap">
-    <div class="header-row">
-      <div>
-        <div class="eyebrow" id="eye"><span class="eyebrow-bar"></span>Built for Speed &amp; Craft</div>
-        <h2 class="headline grad-text" id="head" style="margin-top:12px;">Everything inside one side panel.</h2>
-      </div>
-      <div class="pill" id="tag"><span class="dot dot-cyan"></span>Zero External Servers</div>
+  <div class="camera" id="cam">
+    <div class="caption-bar">
+      <h1 class="editorial-h2" style="font-size:44px;">
+        <span class="mask-line"><span id="headline">Omnibox launcher.</span></span>
+      </h1>
+      <div class="editorial-kicker" id="subCap">Type nim + Tab anywhere</div>
     </div>
 
-    <div class="grid-6">
-      <div class="glass feat-card" id="c0">
-        <div class="feat-icon" style="background:rgba(16,185,129,.16);color:#34d399;">nim</div>
-        <div>
-          <div class="feat-title">Omnibox Launcher</div>
-          <div class="feat-desc">Type <strong>nim</strong> + Tab in the address bar to launch tasks from any tab.</div>
-        </div>
+    <div class="browser-shell" id="browser">
+      <div id="browserHeader"></div>
+      <div class="omni-drop" id="omniDrop" style="opacity:0;top:88px;">
+        <div class="omni-item hi"><span class="omnibox-chip">nim</span><span id="omniQuery"></span></div>
+        <div class="omni-item"><span style="color:var(--ink-4);">↵</span><span>Run on active tab · Open side panel</span></div>
       </div>
 
-      <div class="glass feat-card" id="c1">
-        <div class="feat-icon" style="background:rgba(6,182,212,.16);color:#22d3ee;">/@</div>
-        <div>
-          <div class="feat-title">Slash &amp; Mentions</div>
-          <div class="feat-desc">Instant <strong>/</strong> workflows plus <strong>@tab</strong> &amp; <strong>@file</strong> context injection.</div>
-        </div>
-      </div>
+      <div class="browser-body">
+        <div class="web-viewport" id="viewport">
+          <div id="ghBase" style="position:absolute;inset:0;"></div>
 
-      <div class="glass feat-card" id="c2">
-        <div class="feat-icon" style="background:rgba(244,63,94,.16);color:#fb7185;">●</div>
-        <div>
-          <div class="feat-title">0-Token Macro Recorder</div>
-          <div class="feat-desc">Record clicks once. Replay forever with domain bounds &amp; masked secrets.</div>
-        </div>
-      </div>
+          <!-- Demo 3: Macro target buttons on clean workspace scrim (zero text overlap) -->
+          <div id="macroLayer" style="position:absolute;inset:0;opacity:0;z-index:20;">
+            <div class="macro-backdrop">
+              <div class="macro-page-bar">
+                <div>
+                  <div style="font-size:17px;font-weight:620;color:var(--ink);">Weekly Reports</div>
+                  <div class="mono-tag" style="color:var(--ink-3);margin-top:2px;">reports.example.com · Q4 metrics</div>
+                </div>
+                <div class="rec-badge">
+                  <span class="rec-dot" id="recDot"></span>
+                  <span id="recText">REC · 2 clicks</span>
+                  <span class="mono-tag" style="color:var(--accent-bright);margin-left:4px;">0 tokens</span>
+                </div>
+              </div>
+              <div class="macro-table-row"></div>
+              <div class="macro-table-row" style="opacity:.78;"></div>
+              <div class="macro-table-row" style="opacity:.56;"></div>
+            </div>
+            <div class="macro-btn" id="mb1" style="left:220px;top:312px;">Export Table</div>
+            <div class="macro-btn b2" id="mb2" style="left:440px;top:404px;">Save to /data</div>
+          </div>
 
-      <div class="glass feat-card" id="c3">
-        <div class="feat-icon" style="background:rgba(139,92,246,.18);color:#a78bfa;">⬭</div>
-        <div>
-          <div class="feat-title">Dynamic Island Widget</div>
-          <div class="feat-desc">Closed Shadow DOM corner capsule with progress ring, 5-step drawer &amp; Stop.</div>
-        </div>
-      </div>
+          <!-- Demo 4: Dynamic Island + Sentinel sound pulse -->
+          <div class="island" id="island" style="opacity:0;">
+            <div class="island-top">
+              <div class="ring" id="ring"></div>
+              <div style="flex:1;min-width:0;">
+                <div style="font-size:12px;font-weight:600;">Running task · 3/5</div>
+                <div class="mono-tag" style="font-size:10px;color:var(--ink-3);">Sentinel alert <span class="wave-mini" id="sentinelWave"><span></span><span></span><span></span></span></div>
+              </div>
+              <div class="mono-tag" style="padding:4px 9px;border-radius:6px;background:rgba(239,68,68,.16);color:#fca5a5;">Stop</div>
+            </div>
+            <div class="island-steps" id="islandSteps">
+              <div>✓ read_page</div>
+              <div>✓ extract_table</div>
+              <div style="color:#f4f4f5;">● write_csv</div>
+              <div style="color:var(--ink-4);">○ summarize</div>
+              <div style="color:var(--ink-4);">○ done</div>
+            </div>
+          </div>
 
-      <div class="glass feat-card" id="c4">
-        <div class="feat-icon" style="background:rgba(245,158,11,.16);color:#fbbf24;">✦</div>
-        <div>
-          <div class="feat-title">4 Live Glass Themes</div>
-          <div class="feat-desc">Aurora Emerald, Liquid Cyan, Iris Prism &amp; Solar Amber frosted UI.</div>
-          <div class="theme-dots">
-            <span class="t-dot" style="background:linear-gradient(135deg,#10b981,#06b6d4);"></span>
-            <span class="t-dot" style="background:linear-gradient(135deg,#0ea5e9,#6366f1);"></span>
-            <span class="t-dot" style="background:linear-gradient(135deg,#8b5cf6,#ec4899);"></span>
-            <span class="t-dot" style="background:linear-gradient(135deg,#f59e0b,#f43f5e);"></span>
+          <!-- Demo 5: Active theme indicator -->
+          <div class="theme-label" id="themeLabel" style="opacity:0;">
+            <span id="themeSwatch" style="width:12px;height:12px;border-radius:999px;background:#10b981;"></span>
+            <span id="themeName">Aurora Emerald</span>
           </div>
         </div>
-      </div>
 
-      <div class="glass feat-card" id="c5">
-        <div class="feat-icon" style="background:rgba(16,185,129,.16);color:#6ee7b7;">♪</div>
-        <div>
-          <div class="feat-title">Sentinel Sound Alerts</div>
-          <div class="feat-desc">Zero-token page monitors with chime, double-chime &amp; muted presets.</div>
-        </div>
+        <div id="panelMount" style="display:flex;position:relative;"></div>
       </div>
     </div>
   </div>
-
-  <div class="shot-index">03 / 05</div>
-  <div class="film-progress-track"><div class="film-progress-fill" id="prog"></div></div>
-  <div class="vignette"></div>
 </div>
 
 <script type="module">
-import { seg, buildParticles, updateParticles, updateProgress, applyReveal } from "./film-utils.js";
+import {
+  seg, lerp, spring, easeOutExpo, easeInCubic,
+  maskedLineReveal, typewriter, applyCursor, applyCamera, mountGrain,
+} from "./film-utils.js";
+import {
+  browserHeaderMarkup, nimPanelMarkup, githubPageMarkup, createCursorLayer,
+} from "./browser-mock.js";
 
-const particles = buildParticles(document.getElementById("particles"), 24, 31);
-const eye = document.getElementById("eye");
-const head = document.getElementById("head");
-const tag = document.getElementById("tag");
-const prog = document.getElementById("prog");
-const cards = [0,1,2,3,4,5].map((i) => document.getElementById(`c${i}`));
-const orb1 = document.getElementById("orb1");
-const orb2 = document.getElementById("orb2");
+const stage = document.getElementById("stage");
+mountGrain(stage, 0.038);
+
+document.getElementById("browserHeader").innerHTML = browserHeaderMarkup({
+  tabs: [
+    { id: "t1", title: "Dashboard — Docs", dot: "#52525b" },
+    { id: "t2", title: "Design Drafts", dot: "#3f3f46" },
+    { id: "t3", title: "mohammedila812-NIM/NIM_AGENT", dot: "#10b981", active: true },
+  ],
+  url: "github.com/mohammedila812-NIM/NIM_AGENT",
+});
+document.getElementById("ghBase").innerHTML = githubPageMarkup();
+document.getElementById("panelMount").innerHTML = nimPanelMarkup({
+  activeDock: "Chat",
+  inputText: "",
+  feedHtml: `
+    <div class="nim-msg-user">Close my idle tabs and take me back to GitHub.</div>
+    <div class="nim-msg-agent">Done! I closed three idle tabs and brought GitHub forward.</div>
+  `,
+});
+
+// Insert slash menu & chips inside panel
+const nimPanel = document.getElementById("nimPanel");
+const slashMenu = document.createElement("div");
+slashMenu.className = "slash-menu";
+slashMenu.style.opacity = "0";
+slashMenu.innerHTML = `
+  <div class="slash-row hi"><span>/summarize</span><span class="mono-tag" style="color:var(--ink-3);">page</span></div>
+  <div class="slash-row"><span>/extract</span><span class="mono-tag" style="color:var(--ink-3);">table → csv</span></div>
+  <div class="slash-row"><span>/playwright</span><span class="mono-tag" style="color:var(--ink-3);">export test</span></div>
+`;
+nimPanel.appendChild(slashMenu);
+
+const composer = nimPanel.querySelector(".nim-composer");
+const chipRow = document.createElement("div");
+chipRow.className = "chip-row";
+chipRow.style.opacity = "0";
+chipRow.innerHTML = `<span class="ctx-chip">@tab GitHub</span><span class="ctx-chip">@file notes.md</span>`;
+composer.insertBefore(chipRow, composer.firstChild);
+
+const cam = document.getElementById("cam");
+const headline = document.getElementById("headline");
+const subCap = document.getElementById("subCap");
+const omniChipHost = document.getElementById("omnibox");
+const omniText = document.getElementById("omniText");
+const omniDrop = document.getElementById("omniDrop");
+const omniQuery = document.getElementById("omniQuery");
+const nimInputText = document.getElementById("nimInputText");
+const macroLayer = document.getElementById("macroLayer");
+const recDot = document.getElementById("recDot");
+const recText = document.getElementById("recText");
+const mb1 = document.getElementById("mb1");
+const mb2 = document.getElementById("mb2");
+const island = document.getElementById("island");
+const islandSteps = document.getElementById("islandSteps");
+const ring = document.getElementById("ring");
+const themeLabel = document.getElementById("themeLabel");
+const themeSwatch = document.getElementById("themeSwatch");
+const themeName = document.getElementById("themeName");
+const themeDots = Array.from(document.querySelectorAll("#themeDots .nim-theme-dot"));
+const nimSendBtn = document.getElementById("nimSendBtn");
+const nimStatusDot = document.getElementById("nimStatusDot");
+const nimAgentBubble = nimPanel.querySelector(".nim-msg-agent");
+const sentinelWaveBars = Array.from(document.querySelectorAll("#sentinelWave span"));
+const cursor = createCursorLayer(cam);
+
+const DEMOS = [
+  { t: 0.0, h: "Omnibox launcher.", s: "Type nim + Tab in any tab" },
+  { t: 1.8, h: "Slash & mentions.", s: "/ menus with @tab and @file context" },
+  { t: 3.6, h: "Zero-token macros.", s: "Record once, replay without API calls" },
+  { t: 5.4, h: "Dynamic Island & alerts.", s: "Live progress capsule · Sentinel chime" },
+  { t: 7.2, h: "Four live themes.", s: "Instant palette switch across the UI" },
+];
+
+const THEMES = [
+  { name: "Aurora Emerald", color: "#10b981", bright: "#34d399" },
+  { name: "Liquid Cyan", color: "#0ea5e9", bright: "#38bdf8" },
+  { name: "Iris Prism", color: "#8b5cf6", bright: "#c084fc" },
+  { name: "Solar Amber", color: "#f59e0b", bright: "#fbbf24" },
+];
 
 window.film = {
-  duration: 6.0,
-  ready: Promise.all([document.fonts.ready]),
+  duration: 9.0,
+  ready: Promise.all([
+    document.fonts.ready,
+    ...Array.from(document.images).map((img) =>
+      img.complete ? Promise.resolve() : new Promise((r) => { img.onload = img.onerror = r; })
+    ),
+  ]),
   frame(t) {
-    updateParticles(particles, t);
-    updateProgress(prog, 9.5, t, 24);
+    // Determine active mini-demo (0..4, 1.8s each)
+    const idx = Math.min(4, Math.floor(t / 1.8));
+    const lt = t - idx * 1.8;
+    const d = DEMOS[idx];
+    headline.textContent = d.h;
+    subCap.textContent = d.s;
+    maskedLineReveal(headline, lt, 0, 0.42, { exitStart: 1.56, exitDur: 0.22 });
+    subCap.style.opacity = (easeOutExpo(seg(lt, 0.08, 0.35)) * (1 - easeInCubic(seg(lt, 1.56, 0.22)))).toFixed(3);
 
-    orb1.style.transform = `translate3d(${(Math.sin(t * 0.6) * 40).toFixed(1)}px, ${(Math.cos(t * 0.5) * 24).toFixed(1)}px, 0)`;
-    orb2.style.transform = `translate3d(${(Math.cos(t * 0.7) * -32).toFixed(1)}px, ${(Math.sin(t * 0.65) * -22).toFixed(1)}px, 0)`;
+    // Subtle living camera shift per demo
+    const camX = (idx - 2) * 5 + Math.sin(t * 0.7) * 4;
+    const camS = 1.0 + Math.sin(seg(lt, 0, 1.8) * Math.PI) * 0.018;
+    applyCamera(cam, { scale: camS, x: camX, y: Math.cos(t * 0.6) * 3, rotate: Math.sin(t * 0.4) * 0.12 });
 
-    applyReveal(eye, seg(t, 0.05, 0.5), { yFrom: 18 });
-    applyReveal(head, seg(t, 0.16, 0.68), { yFrom: 36 });
-    applyReveal(tag, seg(t, 0.3, 0.6), { yFrom: 20 });
+    // Demo 1: Omnibox (0.0 – 1.8)
+    const oActive = idx === 0;
+    const oP = oActive ? easeOutExpo(seg(lt, 0.12, 0.32)) * (1 - easeInCubic(seg(lt, 1.5, 0.26))) : 0;
+    omniDrop.style.opacity = oP.toFixed(3);
+    omniDrop.style.transform = `translate3d(0, ${lerp(-10, 0, oP).toFixed(1)}px, 0)`;
+    if (oActive) {
+      const tw = typewriter("summarize pricing table", lt, 0.22, 30, 8);
+      omniText.textContent = `nim  ${tw.text}`;
+      omniQuery.innerHTML = `${tw.text}${tw.caretOn ? '<span class="caret"></span>' : ""}`;
+      omniChipHost.style.borderColor = "rgba(52,211,153,0.55)";
+    } else {
+      omniText.textContent = "github.com/mohammedila812-NIM/NIM_AGENT";
+      omniChipHost.style.borderColor = "rgba(255,255,255,0.08)";
+    }
 
-    cards.forEach((card, i) => {
-      applyReveal(card, seg(t, 0.45 + i * 0.18, 0.75), { yFrom: 48, scaleFrom: 0.92 });
+    // Demo 2: Slash & mentions (1.8 – 3.6)
+    const sActive = idx === 1;
+    const sP = sActive ? spring(lt, 0.08, { stiffness: 230, damping: 22 }) * (1 - easeInCubic(seg(lt, 1.52, 0.24))) : 0;
+    slashMenu.style.opacity = Math.max(0, Math.min(1, sP)).toFixed(3);
+    slashMenu.style.transform = `translate3d(0, ${lerp(14, 0, Math.min(1, sP)).toFixed(1)}px, 0)`;
+    const cP = sActive ? spring(lt, 0.52, { stiffness: 220, damping: 20 }) * (1 - easeInCubic(seg(lt, 1.55, 0.2))) : 0;
+    chipRow.style.opacity = Math.max(0, Math.min(1, cP)).toFixed(3);
+    chipRow.style.transform = `translate3d(0, ${lerp(10, 0, Math.min(1, cP)).toFixed(1)}px, 0)`;
+    nimInputText.innerHTML = sActive
+      ? `<span style="color:#f4f4f5;">/summarize</span><span class="caret"></span>`
+      : `<span style="color:#787882;">Ask or command this page…</span>`;
+
+    // Demo 3: Macro recorder (3.6 – 5.4)
+    const mActive = idx === 2;
+    const mP = mActive ? easeOutExpo(seg(lt, 0.05, 0.28)) * (1 - easeInCubic(seg(lt, 1.55, 0.22))) : 0;
+    macroLayer.style.opacity = mP.toFixed(3);
+    if (mActive) {
+      recDot.style.opacity = (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(lt * 10))).toFixed(2);
+      const isReplay = lt >= 0.95;
+      recText.textContent = isReplay ? "REPLAY · 2/2 steps" : "REC · 2 clicks";
+      recDot.style.background = isReplay ? "#10b981" : "#ef4444";
+      const h1 = (lt > 0.35 && lt < 0.65) || (lt > 1.05 && lt < 1.3);
+      const h2 = (lt > 0.68 && lt < 0.92) || (lt > 1.32 && lt < 1.6);
+      mb1.style.borderColor = h1 ? "#34d399" : "rgba(255,255,255,0.14)";
+      mb1.style.transform = `scale(${h1 ? 0.95 : 1})`;
+      mb2.style.borderColor = h2 ? "#34d399" : "rgba(255,255,255,0.14)";
+      mb2.style.transform = `scale(${h2 ? 0.95 : 1})`;
+    }
+
+    // Demo 4: Dynamic Island (5.4 – 7.2)
+    const iActive = idx === 3;
+    const iP = iActive ? spring(lt, 0.06, { stiffness: 210, damping: 22 }) * (1 - easeInCubic(seg(lt, 1.55, 0.22))) : 0;
+    island.style.opacity = Math.max(0, Math.min(1, iP)).toFixed(3);
+    const exp = iActive ? easeOutExpo(seg(lt, 0.34, 0.42)) : 0;
+    island.style.width = `${lerp(248, 304, exp).toFixed(1)}px`;
+    island.style.height = `${lerp(60, 224, exp).toFixed(1)}px`;
+    islandSteps.style.opacity = exp.toFixed(3);
+    ring.style.transform = `rotate(${(lt * 290).toFixed(1)}deg)`;
+    sentinelWaveBars.forEach((b, bi) => {
+      const h = 4 + 7 * (0.5 + 0.5 * Math.sin(t * 10.5 - bi * 1.15));
+      b.style.height = `${h.toFixed(1)}px`;
     });
+
+    // Demo 5: 4 Live Themes (7.2 – 9.0)
+    const thActive = idx === 4;
+    const thP = thActive ? easeOutExpo(seg(lt, 0.05, 0.28)) : 0;
+    themeLabel.style.opacity = thP.toFixed(3);
+    const ti = thActive ? Math.min(3, Math.floor(lt / 0.42)) : 0;
+    const th = THEMES[ti];
+    themeName.textContent = th.name;
+    themeSwatch.style.background = th.color;
+    nimSendBtn.style.background = th.color;
+    nimStatusDot.style.background = th.bright;
+    if (nimAgentBubble) {
+      nimAgentBubble.style.borderColor = `${th.color}88`;
+    }
+    ring.style.borderTopColor = th.bright;
+    themeDots.forEach((dot, i) => {
+      dot.style.transform = `scale(${thActive && i === ti ? 1.45 : 1})`;
+      dot.style.borderColor = thActive && i === ti ? "#f4f4f5" : "rgba(255,255,255,0.25)";
+    });
+
+    // Cursor choreographed cleanly across each mini-demo
+    applyCursor(cursor.el, cursor.ripple, t, [
+      { t: 0, x: 980, y: 420 },
+      { t: 0.45, x: 520, y: 180, click: true },
+      { t: 1.9, x: 1460, y: 865, click: true },
+      { t: 3.9, x: 440, y: 536, click: true },
+      { t: 4.3, x: 662, y: 628, click: true },
+      { t: 4.85, x: 440, y: 536, click: true },
+      { t: 5.15, x: 662, y: 628, click: true },
+      { t: 5.8, x: 310, y: 890, click: true },
+      { t: 7.4, x: 1665, y: 230, click: true },
+      { t: 7.82, x: 1682, y: 230, click: true },
+      { t: 8.24, x: 1699, y: 230, click: true },
+      { t: 8.66, x: 1716, y: 230, click: true },
+    ]);
   },
 };
 </script>

@@ -2,206 +2,274 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>NIM Agent — Voice & Neural TTS</title>
+<title>Shot 2 — Do + Voice</title>
 <link rel="stylesheet" href="styles.css">
 <style>
-  .layout {
+  .caption-bar {
     position: absolute;
-    inset: 120px 96px 100px;
-    display: grid;
-    grid-template-columns: 1.05fr 0.95fr;
-    gap: 56px;
-    align-items: center;
-    z-index: 10;
-  }
-  .left { display: flex; flex-direction: column; gap: 26px; }
-  .flow-row {
+    left: 160px;
+    top: 34px;
+    right: 160px;
     display: flex;
-    align-items: center;
-    gap: 14px;
-    flex-wrap: nowrap;
-    margin-top: 8px;
-  }
-  .flow-step {
-    padding: 16px 22px;
-    border-radius: 18px;
-    font-size: 22px;
-    font-weight: 700;
-    white-space: nowrap;
-  }
-  .flow-arrow {
-    font-size: 28px;
-    color: var(--cyan-bright);
-    font-weight: 700;
-  }
-  .badge-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
-    margin-top: 6px;
-  }
-  .badge-card {
-    padding: 18px 22px;
-    border-radius: 18px;
-    font-size: 20px;
-    font-weight: 600;
-    color: var(--ink-soft);
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  .wave-panel {
-    border-radius: 32px;
-    padding: 46px 42px;
-    display: flex;
-    flex-direction: column;
-    gap: 28px;
-    align-items: stretch;
-  }
-  .wave-header {
-    display: flex;
+    align-items: baseline;
     justify-content: space-between;
-    align-items: center;
-    font-family: var(--font-mono);
-    font-size: 18px;
-    color: var(--emerald-bright);
+    z-index: 30;
   }
-  .bars {
-    height: 220px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 16px 8px;
-  }
-  .bar {
-    flex: 1;
+  .voice-pill {
+    position: absolute;
+    left: 28px;
+    bottom: 24px;
+    height: 54px;
+    padding: 0 20px;
     border-radius: 999px;
-    background: linear-gradient(180deg, #34d399 0%, #22d3ee 52%, #a78bfa 100%);
-    box-shadow: 0 0 22px rgba(34, 211, 238, 0.4);
-    height: 24px;
+    background: rgba(14, 15, 20, 0.94);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-pop);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    z-index: 25;
   }
-  .reply-bubble {
-    border-radius: 22px;
-    padding: 22px 26px;
-    background: rgba(16, 185, 129, 0.12);
-    border: 1px solid rgba(52, 211, 153, 0.35);
-    font-size: 24px;
-    line-height: 1.4;
-    color: #ecfdf5;
+  .wave-bars {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+  }
+  .wbar {
+    width: 3px;
+    border-radius: 999px;
+    background: var(--accent-bright);
+    height: 6px;
+  }
+  .step-done {
+    color: var(--accent-bright);
+    font-family: var(--mono);
+    font-size: 11px;
+    margin-left: auto;
+  }
+  .spoken-tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    color: var(--accent-bright);
+    margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
 </style>
 </head>
 <body>
-<div class="stage">
-  <div class="bg-grid"></div>
-  <div class="orb orb-cyan" id="orb1" style="width:640px;height:640px;right:120px;top:160px;"></div>
-  <div class="orb orb-emerald" id="orb2" style="width:520px;height:520px;left:120px;bottom:140px;"></div>
-  <div id="particles"></div>
+<div class="stage" id="stage">
+  <div class="backdrop-tone"></div>
 
-  <div class="chrome-top">
-    <div class="brand-mark"><img src="assets/logo.jpg" alt=""><span>NIM AGENT</span></div>
-    <div class="brand-ver">VOICE · NEURAL TTS</div>
-  </div>
-
-  <div class="layout">
-    <div class="left">
-      <div class="eyebrow" id="eye"><span class="eyebrow-bar"></span>Hands-Free Audio Mode</div>
-      <h2 class="headline grad-text" id="head">Speak naturally.<br>Hear instant answers.</h2>
-      <p class="subhead" id="sub">Audio commands automatically shorten final replies for fast read-aloud — no walls of text.</p>
-
-      <div class="flow-row" id="flow">
-        <div class="glass flow-step">1. Speak</div>
-        <div class="flow-arrow">→</div>
-        <div class="glass flow-step">2. Short Reply</div>
-        <div class="flow-arrow">→</div>
-        <div class="glass flow-step" style="border-color:rgba(52,211,153,.45);color:#6ee7b7;">3. Auto Read-Aloud</div>
-      </div>
-
-      <div class="badge-grid" id="badges">
-        <div class="glass badge-card"><span class="dot"></span>Groq Orpheus Free AI</div>
-        <div class="glass badge-card"><span class="dot dot-cyan"></span>OpenAI tts-1 Ready</div>
-        <div class="glass badge-card"><span class="dot dot-iris"></span>16 kHz Bandpass VAD</div>
-        <div class="glass badge-card"><span class="dot"></span>600 ms Pre-Roll Buffer</div>
-      </div>
+  <div class="camera" id="cam">
+    <div class="caption-bar">
+      <h1 class="editorial-h2" style="font-size:44px;">
+        <span class="mask-line"><span id="headline">Say it. It’s done.</span></span>
+      </h1>
+      <div class="editorial-kicker" id="kicker" style="color:var(--ink-3);">Voice · Automatic short replies</div>
     </div>
 
-    <div class="glass wave-panel" id="panel">
-      <div class="glass-sheen" id="sheen"></div>
-      <div class="wave-header">
-        <span>● LISTENING · AUTO-DETECT</span>
-        <span id="timer">00:00</span>
-      </div>
-      <div class="bars" id="bars"></div>
-      <div class="reply-bubble" id="reply">
-        <div style="font-family:var(--font-mono);font-size:15px;color:#6ee7b7;margin-bottom:8px;letter-spacing:.1em;">SPOKEN REPLY · 14 WORDS</div>
-        “Done! I closed three idle tabs and switched you back to GitHub.”
+    <div class="browser-shell" id="browser">
+      <div id="browserHeader"></div>
+      <div class="browser-body">
+        <div class="web-viewport" id="viewport">
+          <div id="clutterView" style="position:absolute;inset:0;"></div>
+          <div id="ghView" style="position:absolute;inset:0;opacity:0;"></div>
+          <div class="voice-pill" id="voicePill">
+            <span style="width:9px;height:9px;border-radius:999px;background:#10b981;"></span>
+            <span class="mono-tag" id="voiceLabel" style="color:#f4f4f5;">LISTENING</span>
+            <div class="wave-bars" id="waveBars"></div>
+          </div>
+        </div>
+        <div id="panelMount" style="display:flex;"></div>
       </div>
     </div>
   </div>
-
-  <div class="shot-index">02 / 05</div>
-  <div class="film-progress-track"><div class="film-progress-fill" id="prog"></div></div>
-  <div class="vignette"></div>
 </div>
 
 <script type="module">
-import { seg, lerp, buildParticles, updateParticles, updateProgress, applyReveal, hash } from "./film-utils.js";
+import {
+  seg, lerp, spring, easeOutExpo, easeInCubic, easeInOutCubic,
+  noise1D, maskedLineReveal, typewriter, applyCursor, applyCamera, mountGrain,
+} from "./film-utils.js";
+import {
+  browserHeaderMarkup, nimPanelMarkup, clutteredPageMarkup, githubPageMarkup, createCursorLayer,
+} from "./browser-mock.js";
 
-const particles = buildParticles(document.getElementById("particles"), 22, 19);
-const barsEl = document.getElementById("bars");
-const bars = [];
-for (let i = 0; i < 24; i++) {
-  const b = document.createElement("div");
-  b.className = "bar";
-  barsEl.appendChild(b);
-  bars.push(b);
+const stage = document.getElementById("stage");
+mountGrain(stage, 0.038);
+
+const tabs = [
+  { id: "t1", title: "Dashboard — Docs", dot: "#52525b" },
+  { id: "t2", title: "Release Notes", dot: "#3f3f46" },
+  { id: "t3", title: "Hacker News", dot: "#71717a" },
+  { id: "t4", title: "API Pricing", dot: "#52525b" },
+  { id: "t5", title: "Design Drafts", dot: "#3f3f46" },
+  { id: "t6", title: "mohammedila812-NIM/NIM_AGENT", dot: "#10b981", active: true },
+];
+
+document.getElementById("browserHeader").innerHTML = browserHeaderMarkup({
+  tabs,
+  url: "docs.example.com/workspace/overview",
+});
+document.getElementById("clutterView").innerHTML = clutteredPageMarkup();
+document.getElementById("ghView").innerHTML = githubPageMarkup();
+document.getElementById("panelMount").innerHTML = nimPanelMarkup({
+  activeDock: "Chat",
+  inputText: "",
+  feedHtml: `
+    <div class="nim-msg-user" id="userMsg" style="opacity:0;">Close my idle tabs and take me back to GitHub.</div>
+    <div class="nim-step" id="st0" style="opacity:0;"><span class="nim-step-badge">1</span><span>list_tabs()</span><span class="step-done" id="sd0">6 open</span></div>
+    <div class="nim-step" id="st1" style="opacity:0;"><span class="nim-step-badge">2</span><span>close_tab(3 idle)</span><span class="step-done" id="sd1"></span></div>
+    <div class="nim-step" id="st2" style="opacity:0;"><span class="nim-step-badge">3</span><span>switch_tab(GitHub)</span><span class="step-done" id="sd2"></span></div>
+    <div class="nim-msg-agent" id="agentReply" style="opacity:0;">
+      <div class="spoken-tag"><span>▶</span><span>AUTO READ-ALOUD · GROQ ORPHEUS</span></div>
+      Done! I closed three idle tabs and brought GitHub forward.
+    </div>
+  `,
+});
+
+const waveBarsEl = document.getElementById("waveBars");
+const waveBars = [];
+for (let i = 0; i < 14; i++) {
+  const el = document.createElement("div");
+  el.className = "wbar";
+  waveBarsEl.appendChild(el);
+  waveBars.push(el);
 }
 
-const eye = document.getElementById("eye");
-const head = document.getElementById("head");
-const sub = document.getElementById("sub");
-const flow = document.getElementById("flow");
-const badges = document.getElementById("badges");
-const panel = document.getElementById("panel");
-const sheen = document.getElementById("sheen");
-const reply = document.getElementById("reply");
-const timer = document.getElementById("timer");
-const prog = document.getElementById("prog");
-const orb1 = document.getElementById("orb1");
-const orb2 = document.getElementById("orb2");
+const cam = document.getElementById("cam");
+const headline = document.getElementById("headline");
+const kicker = document.getElementById("kicker");
+const omniText = document.getElementById("omniText");
+const clutterView = document.getElementById("clutterView");
+const ghView = document.getElementById("ghView");
+const voicePill = document.getElementById("voicePill");
+const voiceLabel = document.getElementById("voiceLabel");
+const nimInputText = document.getElementById("nimInputText");
+const nimSendBtn = document.getElementById("nimSendBtn");
+const userMsg = document.getElementById("userMsg");
+const steps = [0, 1, 2].map((i) => document.getElementById(`st${i}`));
+const stepDone = [0, 1, 2].map((i) => document.getElementById(`sd${i}`));
+const agentReply = document.getElementById("agentReply");
+const tabEls = Array.from(document.querySelectorAll(".btab"));
+const cursor = createCursorLayer(cam);
+
+const PROMPT = "Close my idle tabs and take me back to GitHub.";
 
 window.film = {
-  duration: 5.0,
-  ready: Promise.all([document.fonts.ready]),
+  duration: 7.0,
+  ready: Promise.all([
+    document.fonts.ready,
+    ...Array.from(document.images).map((img) =>
+      img.complete ? Promise.resolve() : new Promise((r) => { img.onload = img.onerror = r; })
+    ),
+  ]),
   frame(t) {
-    updateParticles(particles, t);
-    updateProgress(prog, 4.5, t, 24);
+    // Smooth continuous camera matching Shot 1 end (1.0, 0, 0) -> slight push-in -> settle for Shot 3
+    const push = 1 + Math.sin(seg(t, 0, 7.0) * Math.PI) * 0.022;
+    const rot = Math.sin(t * 0.55) * 0.14;
+    applyCamera(cam, { scale: push, x: Math.sin(t * 0.45) * 6, y: 0, rotate: rot });
 
-    orb1.style.transform = `translate3d(${(Math.sin(t * 0.8) * 30).toFixed(1)}px, ${(Math.cos(t * 0.6) * -28).toFixed(1)}px, 0)`;
-    orb2.style.transform = `translate3d(${(Math.cos(t * 0.7) * 26).toFixed(1)}px, ${(Math.sin(t * 0.9) * 22).toFixed(1)}px, 0)`;
+    maskedLineReveal(headline, t, 0.0, 0.44);
+    kicker.style.opacity = easeOutExpo(seg(t, 0.08, 0.42)).toFixed(3);
 
-    applyReveal(eye, seg(t, 0.05, 0.55), { yFrom: 18 });
-    applyReveal(head, seg(t, 0.18, 0.7), { yFrom: 42 });
-    applyReveal(sub, seg(t, 0.5, 0.65), { yFrom: 26 });
-    applyReveal(flow, seg(t, 0.85, 0.7), { yFrom: 26 });
-    applyReveal(badges, seg(t, 1.25, 0.7), { yFrom: 24 });
-    applyReveal(panel, seg(t, 0.3, 0.85), { yFrom: 40, scaleFrom: 0.94 });
-    applyReveal(reply, seg(t, 1.85, 0.75), { yFrom: 22 });
-
-    sheen.style.transform = `translate3d(${lerp(-60, 60, t / 5.0).toFixed(1)}%, 0, 0)`;
-    const sec = Math.floor(t);
-    timer.textContent = `00:0${Math.min(5, sec)}`;
-
-    // Deterministic expressive voice waveform driven purely by t
-    for (let i = 0; i < bars.length; i++) {
-      const center = 1 - Math.abs(i - 11.5) / 12.5;
-      const w1 = Math.sin(t * 7.2 + i * 0.55);
-      const w2 = Math.cos(t * 11.4 - i * 0.8 + hash(i) * 4);
-      const env = 0.25 + 0.75 * Math.sin(seg(t, 0.1, 4.9) * Math.PI);
-      const h = Math.max(18, (0.18 + center * 0.82) * (0.48 + 0.52 * (0.5 + 0.28 * w1 + 0.22 * w2)) * 195 * env);
-      bars[i].style.height = `${h.toFixed(1)}px`;
+    // Variable-cadence typing of prompt into composer (0.2s -> 2.1s)
+    const sent = t >= 2.25;
+    if (!sent) {
+      const tw = typewriter(PROMPT, t, 0.22, 27, 4);
+      const caret = tw.caretOn ? `<span class="caret"></span>` : "";
+      nimInputText.innerHTML = `<span style="color:#f4f4f5;">${tw.text}</span>${caret}`;
+    } else {
+      nimInputText.innerHTML = `<span style="color:#52525b;">Ask or command this page…</span>`;
     }
+
+    // Voice pill active while speaking (0.15 -> 2.3) and again when reading reply aloud (4.7 -> 6.8)
+    const isSpeakingPrompt = t >= 0.15 && t <= 2.3;
+    const isReadingReply = t >= 4.7 && t <= 6.85;
+    const vpIn = isSpeakingPrompt
+      ? spring(t, 0.15, { stiffness: 220, damping: 22 })
+      : isReadingReply
+      ? spring(t, 4.7, { stiffness: 220, damping: 22 })
+      : 0;
+    const vpOut = isSpeakingPrompt
+      ? easeInCubic(seg(t, 2.08, 0.22))
+      : isReadingReply
+      ? easeInCubic(seg(t, 6.62, 0.22))
+      : 1;
+    const vpAlpha = Math.max(0, Math.min(1, vpIn) * (1 - vpOut));
+    voicePill.style.opacity = vpAlpha.toFixed(3);
+    voicePill.style.transform = `translate3d(0, ${lerp(18, 0, Math.min(1, vpIn)).toFixed(1)}px, 0)`;
+    voiceLabel.textContent = isReadingReply ? "SPEAKING REPLY" : "VOICE INPUT";
+
+    // Smooth layered sine + value noise waveform (not random bars)
+    for (let i = 0; i < waveBars.length; i++) {
+      const center = 1 - Math.abs(i - 6.5) / 7.5;
+      const n = noise1D(t * 5.2 + i * 0.42, i);
+      const s = 0.5 + 0.5 * Math.sin(t * 8.4 - i * 0.55);
+      const env = isReadingReply ? 0.72 : 0.9;
+      const h = 5 + center * (0.45 * s + 0.55 * n) * 22 * env * vpAlpha;
+      waveBars[i].style.height = `${h.toFixed(1)}px`;
+    }
+
+    // Send button press at t=2.22s
+    const sbPress = t >= 2.18 && t <= 2.34 ? (t < 2.25 ? seg(t, 2.18, 0.07) : 1 - seg(t, 2.25, 0.09)) : 0;
+    nimSendBtn.style.transform = `scale(${lerp(1, 0.84, sbPress).toFixed(3)})`;
+
+    // User bubble enters at t=2.26
+    const um = spring(t, 2.26, { stiffness: 210, damping: 22 });
+    userMsg.style.opacity = Math.min(1, seg(t, 2.26, 0.2)).toFixed(3);
+    userMsg.style.transform = `translate3d(0, ${lerp(18, 0, um).toFixed(1)}px, 0)`;
+
+    // Agent steps stream in with overlapping spring timing
+    [2.6, 3.15, 3.9].forEach((startT, idx) => {
+      const p = spring(t, startT, { stiffness: 210, damping: 22 });
+      steps[idx].style.opacity = Math.min(1, seg(t, startT, 0.18)).toFixed(3);
+      steps[idx].style.transform = `translate3d(0, ${lerp(14, 0, p).toFixed(1)}px, 0)`;
+    });
+    stepDone[1].textContent = t >= 3.85 ? "done" : "";
+    stepDone[2].textContent = t >= 4.4 ? "active" : "";
+
+    // Tabs 2, 3, 4 ("Release Notes", "Hacker News", "API Pricing") actually collapse & close one by one!
+    const closeStarts = [3.3, 3.56, 3.82];
+    closeStarts.forEach((st, idx) => {
+      const el = tabEls[idx + 1];
+      const cp = easeInOutCubic(seg(t, st, 0.26));
+      el.style.maxWidth = `${lerp(196, 0, cp).toFixed(1)}px`;
+      el.style.minWidth = `${lerp(110, 0, cp).toFixed(1)}px`;
+      el.style.paddingLeft = `${lerp(12, 0, cp).toFixed(1)}px`;
+      el.style.paddingRight = `${lerp(12, 0, cp).toFixed(1)}px`;
+      el.style.opacity = (1 - cp).toFixed(3);
+      el.style.marginRight = cp > 0.9 ? "-4px" : "0px";
+    });
+
+    // GitHub page smoothly switches to the front at t=4.05s
+    const ghP = easeOutExpo(seg(t, 4.05, 0.55));
+    clutterView.style.opacity = (1 - ghP).toFixed(3);
+    ghView.style.opacity = ghP.toFixed(3);
+    ghView.style.transform = `translate3d(${lerp(24, 0, ghP).toFixed(1)}px, 0, 0)`;
+    if (t >= 4.15) {
+      omniText.textContent = "github.com/mohammedila812-NIM/NIM_AGENT";
+    } else {
+      omniText.textContent = "docs.example.com/workspace/overview";
+    }
+
+    // Spoken reply bubble lands at t=4.55s
+    const rp = spring(t, 4.55, { stiffness: 200, damping: 22 });
+    agentReply.style.opacity = Math.min(1, seg(t, 4.55, 0.2)).toFixed(3);
+    agentReply.style.transform = `translate3d(0, ${lerp(18, 0, rp).toFixed(1)}px, 0)`;
+
+    // Curved cursor clicks Send button, then rests calmly inside viewport
+    applyCursor(cursor.el, cursor.ripple, t, [
+      { t: 0, x: 1500, y: 882 },
+      { t: 1.75, x: 1682, y: 856 },
+      { t: 2.24, x: 1692, y: 866, click: true },
+      { t: 4.3, x: 1080, y: 540 },
+      { t: 7.0, x: 980, y: 420 },
+    ]);
   },
 };
 </script>
