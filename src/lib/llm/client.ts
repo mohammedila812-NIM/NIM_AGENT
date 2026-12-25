@@ -153,12 +153,22 @@ export async function chatCompletion(
 
       try {
         const baseUrl = config.baseUrl.replace(/\/+$/, '');
-        const res = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-        signal: options?.signal,
-      });
+        const timeoutCtrl = new AbortController();
+        const timeoutId = setTimeout(() => timeoutCtrl.abort(new Error('LLM request timed out after 60s')), 60_000);
+        const onOuterAbort = () => timeoutCtrl.abort(options?.signal?.reason);
+        options?.signal?.addEventListener('abort', onOuterAbort, { once: true });
+        let res: Response;
+        try {
+          res = await fetch(`${baseUrl}/chat/completions`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(body),
+            signal: timeoutCtrl.signal,
+          });
+        } finally {
+          clearTimeout(timeoutId);
+          options?.signal?.removeEventListener('abort', onOuterAbort);
+        }
 
       if (!res.ok) {
         const text = await res.text();

@@ -15,9 +15,9 @@ export function estimateTokenCountFromChars(charCount: number): number {
 }
 
 export interface CostLimits {
-  perTaskTokens: number; // default 50,000
-  perDayTokens: number; // default 200,000
-  perDayUsd: number; // default $2.00
+  perTaskTokens: number; // default 200,000
+  perDayTokens: number; // default 1,000,000
+  perDayUsd: number; // default $5.00
 }
 
 export const DEFAULT_LIMITS: CostLimits = {
@@ -36,6 +36,13 @@ export interface CostState {
 
 const KEY = 'costState';
 const workerTokenUsage = new Map<string, number>();
+let costWriteQueue: Promise<unknown> = Promise.resolve();
+
+function withCostLock<T>(fn: () => Promise<T>): Promise<T> {
+  const next = costWriteQueue.then(fn, fn);
+  costWriteQueue = next.then(() => undefined, () => undefined);
+  return next;
+}
 
 async function loadState(): Promise<CostState> {
   const today = new Date().toISOString().slice(0, 10);
@@ -52,14 +59,18 @@ async function saveState(state: CostState): Promise<void> {
 }
 
 export async function resetTaskCounters(): Promise<void> {
-  const state = await loadState();
-  await saveState({ ...state, taskTokens: 0, taskCostUsd: 0 });
-  workerTokenUsage.clear();
+  await withCostLock(async () => {
+    const state = await loadState();
+    await saveState({ ...state, taskTokens: 0, taskCostUsd: 0 });
+    workerTokenUsage.clear();
+  });
 }
 
 export async function resetDailyCounters(): Promise<void> {
-  const today = new Date().toISOString().slice(0, 10);
-  await saveState({ todayDate: today, todayTokens: 0, todayCostUsd: 0, taskTokens: 0, taskCostUsd: 0 });
+  await withCostLock(async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    await saveState({ todayDate: today, todayTokens: 0, todayCostUsd: 0, taskTokens: 0, taskCostUsd: 0 });
+  });
 }
 
 /** Check if next call is within budget. */
@@ -116,18 +127,20 @@ export function clearWorkerBudget(workerId: string): void {
   workerTokenUsage.delete(workerId);
 }
 
-/** Record usage after completing an LLM step. */
+/** Record usage after completing an LLM step (serialized to avoid RMW races). */
 export async function recordUsage(tokensUsed: number, costUsd: number): Promise<CostState> {
-  const state = await loadState();
-  const updated: CostState = {
-    ...state,
-    todayTokens: state.todayTokens + tokensUsed,
-    todayCostUsd: state.todayCostUsd + costUsd,
-    taskTokens: state.taskTokens + tokensUsed,
-    taskCostUsd: state.taskCostUsd + costUsd,
-  };
-  await saveState(updated);
-  return updated;
+  return withCostLock(async () => {
+    const state = await loadState();
+    const updated: CostState = {
+      ...state,
+      todayTokens: state.todayTokens + tokensUsed,
+      todayCostUsd: state.todayCostUsd + costUsd,
+      taskTokens: state.taskTokens + tokensUsed,
+      taskCostUsd: state.taskCostUsd + costUsd,
+    };
+    await saveState(updated);
+    return updated;
+  });
 }
 
 export async function getCurrentCostState(): Promise<CostState> {

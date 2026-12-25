@@ -299,50 +299,93 @@ export async function getEdgesForNode(nodeId: string): Promise<GraphEdge[]> {
 
 // ─── Full-Text Search ─────────────────────────────────────────────────────────
 
+const SEARCH_STOPWORDS = new Set([
+  'the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'can', 'her', 'was',
+  'one', 'our', 'out', 'day', 'get', 'has', 'him', 'his', 'how', 'man', 'new',
+  'now', 'old', 'see', 'two', 'way', 'who', 'did', 'its', 'let', 'put', 'say',
+  'she', 'too', 'use', 'what', 'with', 'that', 'this', 'from', 'your', 'have',
+  'been', 'about', 'which', 'when', 'where', 'will', 'would', 'could', 'should',
+]);
+
+const SEARCH_SYNONYMS: Record<string, string[]> = {
+  watching: ['streaming', 'stream', 'watch'],
+  watch: ['streaming', 'stream', 'watching'],
+  streaming: ['watching', 'watch', 'stream'],
+  site: ['website', 'page', 'portal', 'domain'],
+  website: ['site', 'page', 'domain'],
+  favorite: ['preferred', 'fav', 'favourite', 'best'],
+  favourite: ['preferred', 'favorite', 'fav'],
+  preferred: ['favorite', 'favourite'],
+};
+
+function expandSearchTokens(keyword: string): string[] {
+  const rawTokens = keyword
+    .toLowerCase()
+    .split(/[^a-z0-9.+-]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2 && !SEARCH_STOPWORDS.has(t));
+  const expanded = new Set<string>(rawTokens);
+  for (const tok of rawTokens) {
+    const syns = SEARCH_SYNONYMS[tok];
+    if (syns) syns.forEach((s) => expanded.add(s));
+  }
+  return [...expanded];
+}
+
+function scoreNodeForQuery(node: GraphNode, lowerQuery: string, tokens: string[]): number {
+  const searchable = [
+    node.label,
+    node.type,
+    ...Object.keys(node.attributes),
+    ...Object.values(node.attributes),
+    node.sourceUrl ?? '',
+  ].join(' ').toLowerCase();
+
+  let score = 0;
+  if (lowerQuery && searchable.includes(lowerQuery)) score += 10;
+  for (const tok of tokens) {
+    if (node.label.toLowerCase().includes(tok)) score += 4;
+    else if (searchable.includes(tok)) score += 2;
+  }
+  if (score === 0) return 0;
+  return score + Math.min(3, node.seenCount * 0.25);
+}
+
 /**
- * Full-text search across all nodes.
- * Scans label + type + attribute values for the keyword (case-insensitive).
- * Returns up to `limit` most-recently-seen matching nodes.
+ * Full-text search across all nodes using tokenized scoring and basic synonyms.
+ * Scans all nodes before ranking so newest/highest-relevance matches are not cut off early.
  */
 export async function searchNodes(keyword: string, limit = 20): Promise<GraphNode[]> {
-  const lower = keyword.toLowerCase();
+  const lower = keyword.trim().toLowerCase();
+  if (!lower) return [];
+  const tokens = expandSearchTokens(lower);
+
+  const rank = (all: GraphNode[]): GraphNode[] =>
+    all
+      .map((node) => ({ node, score: scoreNodeForQuery(node, lower, tokens) }))
+      .filter((entry) => entry.score > 0)
+      .sort((a, b) => b.score - a.score || b.node.lastSeen - a.node.lastSeen)
+      .slice(0, limit)
+      .map((entry) => entry.node);
+
   if (!(await canPersistGraph())) {
-    const matched = [...inMemoryNodes.values()].filter((node) => {
-      const searchable = [
-        node.label,
-        node.type,
-        ...Object.values(node.attributes),
-        node.sourceUrl ?? '',
-      ].join(' ').toLowerCase();
-      return searchable.includes(lower);
-    });
-    return matched.sort((a, b) => b.seenCount - a.seenCount).slice(0, limit);
+    return rank([...inMemoryNodes.values()]);
   }
 
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction('nodes', 'readonly');
     const store = tx.objectStore('nodes');
-    const results: GraphNode[] = [];
+    const all: GraphNode[] = [];
 
-    const req = store.openCursor(null, 'prev'); // newest first
+    const req = store.openCursor();
     req.onsuccess = () => {
       const cursor = req.result;
-      if (!cursor || results.length >= limit) {
-        resolve(results.sort((a, b) => b.seenCount - a.seenCount));
+      if (!cursor) {
+        resolve(rank(all));
         return;
       }
-      const node = cursor.value as GraphNode;
-      const searchable = [
-        node.label,
-        node.type,
-        ...Object.values(node.attributes),
-        node.sourceUrl ?? '',
-      ].join(' ').toLowerCase();
-
-      if (searchable.includes(lower)) {
-        results.push(node);
-      }
+      all.push(cursor.value as GraphNode);
       cursor.continue();
     };
     req.onerror = () => reject(req.error);
@@ -352,7 +395,7 @@ export async function searchNodes(keyword: string, limit = 20): Promise<GraphNod
 // ─── Graph Query (Agent Tool) ─────────────────────────────────────────────────
 
 /**
- * High-level query: find nodes matching keyword + their immediate neighbors.
+ * High-level query: find nodes matching keyword + their immediate 1-hop neighbors.
  * Returns a `GraphQueryResult` with both data and a human-readable summary.
  */
 export async function queryGraph(keyword: string, maxNodes = 10): Promise<GraphQueryResult> {
@@ -374,8 +417,19 @@ export async function queryGraph(keyword: string, maxNodes = 10): Promise<GraphQ
   }
   const edges = [...edgeMap.values()];
 
-  // Build node lookup
+  // Build node lookup and fetch missing 1-hop neighbor nodes (do not silently drop them!)
   const nodeMap = new Map(nodes.map(n => [n.id, n]));
+  const missingIds = new Set<string>();
+  for (const e of edges) {
+    if (!nodeMap.has(e.toId)) missingIds.add(e.toId);
+    if (!nodeMap.has(e.fromId)) missingIds.add(e.fromId);
+  }
+  if (missingIds.size > 0) {
+    const neighbors = await Promise.all([...missingIds].slice(0, 20).map((id) => getNode(id)));
+    for (const nb of neighbors) {
+      if (nb) nodeMap.set(nb.id, nb);
+    }
+  }
 
   // Generate human-readable summary (compact, token-efficient)
   const lines: string[] = [`**Knowledge Graph — "${keyword}" (${nodes.length} nodes found):**\n`];
@@ -388,12 +442,15 @@ export async function queryGraph(keyword: string, maxNodes = 10): Promise<GraphQ
     const trustBadge = isUntrusted ? ' [web-derived, unverified]' : '';
     lines.push(`• **${node.label}** [${node.type}]${trustBadge}${attrs ? ` — ${attrs}` : ''}`);
 
-    // Add outgoing relationships
-    const nodeEdges = edges.filter(e => e.fromId === node.id);
-    for (const edge of nodeEdges.slice(0, 3)) {
-      const target = nodeMap.get(edge.toId);
-      if (target) {
-        lines.push(`  → ${edge.relation}: **${target.label}**`);
+    // Add outgoing and incoming relationships with resolved neighbor labels
+    const nodeEdges = edges.filter(e => e.fromId === node.id || e.toId === node.id);
+    for (const edge of nodeEdges.slice(0, 4)) {
+      if (edge.fromId === node.id) {
+        const target = nodeMap.get(edge.toId);
+        if (target) lines.push(`  → ${edge.relation}: **${target.label}**`);
+      } else {
+        const source = nodeMap.get(edge.fromId);
+        if (source) lines.push(`  ← ${edge.relation}: **${source.label}**`);
       }
     }
   }
