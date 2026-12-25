@@ -11,7 +11,6 @@ import {
 import { MarkdownMessage } from './MarkdownMessage';
 import { inferVisionSupport, formatEstimatedCost } from '../../../lib/llm/model-registry';
 import {
-  VoiceDictation,
   AudioBriefing,
   MESM_TTS_VOICES,
   DEFAULT_MESM_VOICE_ID,
@@ -19,6 +18,8 @@ import {
   getMesmVoiceSpec,
   ContinuousVoiceListener,
   transcribeAudio,
+  queryMicrophonePermission,
+  resetCaptionsBlockedState,
   type VoiceActivityState,
 } from '../../../lib/voice/speech';
 import { cancelSpecialist, rollbackSpecialistEdits } from '../../../lib/agent/specialist/tools';
@@ -668,6 +669,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const continuousListenerRef = useRef<ContinuousVoiceListener>(new ContinuousVoiceListener());
+  const autoOpenedMicTabRef = useRef(false);
   const continuousIntentRef = useRef(false);
   const dictatedInputRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -756,20 +758,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       return;
     }
 
-    setMicStatus('Checking microphone access...');
-    const hasAccess = await VoiceDictation.primeMicrophone();
-    if (!hasAccess) {
-      setVoiceState('idle');
-      setContinuousEnabled(false);
-      setMicStatus('Microphone permission required.');
-      openMicPermissionTab();
-      return;
-    }
-
     setMicStatus(null);
     continuousIntentRef.current = true;
     setContinuousEnabled(true);
 
+    // Acquire microphone directly inside the user gesture (avoid double getUserMedia probe
+    // which tears down one-time grants and triggers repeated prompts in Chrome/Brave side panels).
     const started = await listener.start({
       lang: voiceLang,
       speechThreshold: 0.018,
@@ -838,10 +832,37 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           setInput((prev) => (prev ? `${prev} ${clean}` : clean));
         }
       },
-      onError: (err) => {
-        setMicStatus(`Microphone error: ${err}`);
+      onError: async (err, errorName) => {
         continuousIntentRef.current = false;
         setContinuousEnabled(false);
+        setVoiceState('idle');
+
+        const isPermErr =
+          errorName === 'NotAllowedError' ||
+          errorName === 'PermissionDismissedError' ||
+          errorName === 'SecurityError' ||
+          /permission|not[- ]allowed|dismissed/i.test(err);
+
+        if (isPermErr) {
+          const permState = await queryMicrophonePermission();
+          if (permState === 'denied') {
+            setMicStatus('Microphone is blocked in browser settings. Allow it for this extension and click Enable Mic.');
+          } else if (permState === 'granted') {
+            setMicStatus('Microphone permission is granted, but the side panel could not open the stream. Try reloading the extension or clicking Enable Mic.');
+          } else {
+            setMicStatus('Microphone permission required. Choose "Allow while visiting the site" so it stays saved.');
+            if (!autoOpenedMicTabRef.current) {
+              autoOpenedMicTabRef.current = true;
+              openMicPermissionTab();
+            }
+          }
+        } else if (errorName === 'NotFoundError') {
+          setMicStatus('No microphone detected. Please connect a microphone and try again.');
+        } else if (errorName === 'NotReadableError') {
+          setMicStatus('Microphone is busy or used by another app. Close it and try again.');
+        } else {
+          setMicStatus(`Microphone error: ${err}`);
+        }
       },
     });
 
@@ -884,7 +905,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
       if (area === 'local') {
         void updateActiveInfo();
-        if (changes['micPermissionGranted']?.newValue) {
+        if (changes['micPermissionGrantedAt']?.newValue || changes['micPermissionGranted']?.newValue) {
+          autoOpenedMicTabRef.current = false;
+          resetCaptionsBlockedState();
           setMicStatus('✅ Microphone access enabled! Click the mic to speak.');
           setTimeout(() => setMicStatus(null), 4000);
         }

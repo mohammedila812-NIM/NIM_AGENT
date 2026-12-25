@@ -1178,6 +1178,36 @@ export async function playAlertChime(pattern: 'chime' | 'double' = 'chime'): Pro
 
 export type VoiceActivityState = 'idle' | 'listening' | 'speaking' | 'processing' | 'paused_for_task';
 
+export type MicrophonePermissionState = 'granted' | 'denied' | 'prompt' | 'unknown';
+
+/**
+ * Safely queries the browser's microphone permission state without triggering a prompt.
+ */
+export async function queryMicrophonePermission(): Promise<MicrophonePermissionState> {
+  if (typeof navigator === 'undefined' || !navigator.permissions?.query) {
+    return 'unknown';
+  }
+  try {
+    const status = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+    if (status?.state === 'granted' || status?.state === 'denied' || status?.state === 'prompt') {
+      return status.state;
+    }
+    return 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+let captionsBlockedForSession = false;
+
+/**
+ * Clears the session-level block on SpeechRecognition live captions
+ * (for example after the user grants microphone permission in options.html).
+ */
+export function resetCaptionsBlockedState(): void {
+  captionsBlockedForSession = false;
+}
+
 export interface ContinuousVoiceOptions {
   lang?: string;
   /** Minimum RMS amplitude (0..1) above ambient noise to trigger speech start (default: 0.022). */
@@ -1196,7 +1226,7 @@ export interface ContinuousVoiceOptions {
   onLevel?: (rms: number) => void;
   onInterimTranscript?: (text: string) => void;
   onUtterance: (audioBlob: Blob | null, fallbackTranscript: string) => Promise<void> | void;
-  onError?: (error: string) => void;
+  onError?: (error: string, errorName?: string) => void;
 }
 
 /** Compute normalized RMS amplitude [0..1] from 8-bit PCM time-domain bytes centered at 128. */
@@ -1319,7 +1349,17 @@ export class ContinuousVoiceListener {
     this.finalizing = false;
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_CAPTURE_CONSTRAINTS });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_CAPTURE_CONSTRAINTS });
+      } catch (constraintErr) {
+        const name = constraintErr instanceof Error ? constraintErr.name : '';
+        if (name === 'OverconstrainedError' || name === 'TypeError') {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } else {
+          throw constraintErr;
+        }
+      }
       if (this.runGeneration !== myGen) {
         stream.getTracks().forEach((t) => { try { t.stop(); } catch { /* ignore */ } });
         return false;
@@ -1412,13 +1452,14 @@ export class ContinuousVoiceListener {
       return true;
     } catch (err) {
       this.stop();
-      options.onError?.(err instanceof Error ? err.message : String(err));
+      const errName = err instanceof Error ? err.name : undefined;
+      options.onError?.(err instanceof Error ? err.message : String(err), errName);
       return false;
     }
   }
 
   private startLiveCaptions(): void {
-    if (this.captionsDisabled || !VoiceDictation.isSupported() || !this.options) return;
+    if (this.captionsDisabled || captionsBlockedForSession || !VoiceDictation.isSupported() || !this.options) return;
     if (!this.dictation) {
       this.dictation = new VoiceDictation();
     }
@@ -1438,10 +1479,13 @@ export class ContinuousVoiceListener {
           this.options?.onInterimTranscript?.(combined);
         }
       },
-      onError: (_err, isFatal) => {
+      onError: (err, isFatal) => {
         this.captionErrorCount += 1;
         // Disable auto-restart loop if browser blocks SpeechRecognition in extension origin
-        if (isFatal || this.captionErrorCount >= 3) {
+        if (err === 'not-allowed' || err === 'service-not-allowed') {
+          captionsBlockedForSession = true;
+          this.captionsDisabled = true;
+        } else if (isFatal || this.captionErrorCount >= 3) {
           this.captionsDisabled = true;
         }
       },

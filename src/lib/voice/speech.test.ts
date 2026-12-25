@@ -9,6 +9,8 @@ import {
   VoiceDictation,
   VoiceRecorder,
   ContinuousVoiceListener,
+  queryMicrophonePermission,
+  resetCaptionsBlockedState,
   scoreVoiceQuality,
   splitSpeechClauses,
   computeRmsFromTimeDomain,
@@ -557,6 +559,136 @@ describe('Voice & Audio Synthesis Kernel', () => {
       expect(engine).toBe('none');
       expect(cloudSpy).not.toHaveBeenCalled();
       expect(browserSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Microphone permission handling', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      resetCaptionsBlockedState();
+    });
+
+    it('queryMicrophonePermission handles granted, denied, prompt, missing, and error safely', async () => {
+      const origPerms = navigator.permissions;
+      try {
+        // @ts-expect-error test mock
+        delete navigator.permissions;
+        expect(await queryMicrophonePermission()).toBe('unknown');
+
+        for (const state of ['granted', 'denied', 'prompt'] as const) {
+          // @ts-expect-error test mock
+          navigator.permissions = { query: vi.fn().mockResolvedValue({ state }) };
+          expect(await queryMicrophonePermission()).toBe(state);
+        }
+
+        // @ts-expect-error test mock
+        navigator.permissions = { query: vi.fn().mockRejectedValue(new Error('unsupported')) };
+        expect(await queryMicrophonePermission()).toBe('unknown');
+      } finally {
+        // @ts-expect-error test mock
+        navigator.permissions = origPerms;
+      }
+    });
+
+    it('ContinuousVoiceListener retries with { audio: true } on OverconstrainedError and reports errorName', async () => {
+      const origMediaDevices = navigator.mediaDevices;
+      const origAudioCtx = (window as any).AudioContext;
+      const origSR = (window as any).SpeechRecognition;
+      const origWSR = (window as any).webkitSpeechRecognition;
+
+      try {
+        delete (window as any).SpeechRecognition;
+        delete (window as any).webkitSpeechRecognition;
+        delete (window as any).AudioContext;
+
+        const mockStop = vi.fn();
+        const overconstrained = new Error('Constraint not satisfied');
+        overconstrained.name = 'OverconstrainedError';
+
+        const mockGetUserMedia = vi.fn()
+          .mockRejectedValueOnce(overconstrained)
+          .mockResolvedValueOnce({ getTracks: () => [{ stop: mockStop }] });
+        // @ts-expect-error test mock
+        navigator.mediaDevices = { getUserMedia: mockGetUserMedia };
+
+        const listener = new ContinuousVoiceListener();
+        const ok = await listener.start({ onUtterance: vi.fn() });
+        expect(ok).toBe(true);
+        expect(mockGetUserMedia).toHaveBeenCalledTimes(2);
+        expect(mockGetUserMedia).toHaveBeenLastCalledWith({ audio: true });
+        listener.stop();
+        expect(mockStop).toHaveBeenCalled();
+
+        // NotAllowedError must NOT retry and must forward errorName
+        const notAllowed = new Error('Permission dismissed');
+        notAllowed.name = 'NotAllowedError';
+        mockGetUserMedia.mockReset().mockRejectedValueOnce(notAllowed);
+        const onError = vi.fn();
+        const ok2 = await listener.start({ onUtterance: vi.fn(), onError });
+        expect(ok2).toBe(false);
+        expect(mockGetUserMedia).toHaveBeenCalledTimes(1);
+        expect(onError).toHaveBeenCalledWith('Permission dismissed', 'NotAllowedError');
+      } finally {
+        // @ts-expect-error test mock
+        navigator.mediaDevices = origMediaDevices;
+        (window as any).AudioContext = origAudioCtx;
+        (window as any).SpeechRecognition = origSR;
+        (window as any).webkitSpeechRecognition = origWSR;
+      }
+    });
+
+    it('stops restarting blocked SpeechRecognition across stop/start until resetCaptionsBlockedState', async () => {
+      const origMediaDevices = navigator.mediaDevices;
+      const origAudioCtx = (window as any).AudioContext;
+      const origSR = (window as any).SpeechRecognition;
+      let startCalls = 0;
+
+      class BlockedSpeechRecognition {
+        continuous = false;
+        interimResults = false;
+        maxAlternatives = 1;
+        lang = '';
+        onstart: (() => void) | null = null;
+        onerror: ((e: any) => void) | null = null;
+        onend: (() => void) | null = null;
+        onresult: ((e: any) => void) | null = null;
+        start() {
+          startCalls += 1;
+          this.onerror?.({ error: 'not-allowed' });
+          this.onend?.();
+        }
+        stop() {}
+      }
+
+      try {
+        delete (window as any).AudioContext;
+        (window as any).SpeechRecognition = BlockedSpeechRecognition;
+        // @ts-expect-error test mock
+        navigator.mediaDevices = {
+          getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] }),
+        };
+
+        const listener = new ContinuousVoiceListener();
+        await listener.start({ onUtterance: vi.fn() });
+        expect(startCalls).toBe(1);
+        listener.stop();
+
+        // Second start() must NOT re-trigger blocked SpeechRecognition
+        await listener.start({ onUtterance: vi.fn() });
+        expect(startCalls).toBe(1);
+        listener.stop();
+
+        // After permission re-grant reset, SpeechRecognition is attempted again
+        resetCaptionsBlockedState();
+        await listener.start({ onUtterance: vi.fn() });
+        expect(startCalls).toBe(2);
+        listener.stop();
+      } finally {
+        // @ts-expect-error test mock
+        navigator.mediaDevices = origMediaDevices;
+        (window as any).AudioContext = origAudioCtx;
+        (window as any).SpeechRecognition = origSR;
+      }
     });
   });
 });
