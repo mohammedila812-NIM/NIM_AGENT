@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   AudioBriefing,
+  ParadeeTTS,
+  MESM_TTS_VOICES,
+  DEFAULT_MESM_VOICE_ID,
+  normalizeMesmVoiceId,
+  AI_TTS_PRESETS,
   VoiceDictation,
   VoiceRecorder,
   ContinuousVoiceListener,
@@ -498,6 +503,60 @@ describe('Voice & Audio Synthesis Kernel', () => {
       vi.stubGlobal('chrome', undefined);
       global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 401 });
       await expect(transcribeAudio(wavBlob, 'groq', 'bad_key')).rejects.toThrow('Groq HTTP 401');
+    });
+  });
+
+  describe('mesm-tts Exclusive Voices (Heart v3-gen + 9 Phonon Voices)', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('exposes only mesm-tts presets (3 bundled Heart + 9 Phonon = 12 total)', () => {
+      expect(MESM_TTS_VOICES).toHaveLength(12);
+      expect(MESM_TTS_VOICES.filter((v) => v.bundled).map((v) => v.modelKey)).toEqual(['v2g_v3', 'v3', 'v4']);
+      expect(MESM_TTS_VOICES.filter((v) => !v.bundled)).toHaveLength(9);
+      expect(AI_TTS_PRESETS).toHaveLength(12);
+      expect(AI_TTS_PRESETS.every((p) => p.provider === 'paradee')).toBe(true);
+      expect(AI_TTS_PRESETS[0].id).toBe(DEFAULT_MESM_VOICE_ID);
+    });
+
+    it('normalizes legacy Groq, OpenAI, browser, and auto voice IDs to Heart v2g+', () => {
+      expect(normalizeMesmVoiceId('auto')).toBe(DEFAULT_MESM_VOICE_ID);
+      expect(normalizeMesmVoiceId('groq:autumn')).toBe(DEFAULT_MESM_VOICE_ID);
+      expect(normalizeMesmVoiceId('openai:nova')).toBe(DEFAULT_MESM_VOICE_ID);
+      expect(normalizeMesmVoiceId('Microsoft David - English (United States)')).toBe(DEFAULT_MESM_VOICE_ID);
+      expect(normalizeMesmVoiceId('mesm:heart:v4')).toBe('mesm:heart:v4');
+      expect(normalizeMesmVoiceId('mesm:hadley')).toBe('mesm:hadley');
+    });
+
+    it('routes speakSmart exclusively through ParadeeTTS and stops it on AudioBriefing.stop()', async () => {
+      const speakSpy = vi.spyOn(ParadeeTTS, 'speak').mockResolvedValue(true);
+      const stopSpy = vi.spyOn(ParadeeTTS, 'stop').mockImplementation(() => {});
+
+      const engine = await AudioBriefing.speakSmart('Hello from mesm-tts.', {
+        voiceName: 'mesm:miles',
+      });
+      expect(engine).toBe('paradee');
+      expect(speakSpy).toHaveBeenCalledWith(
+        'Hello from mesm-tts.',
+        expect.objectContaining({ voiceId: 'mesm:miles' }),
+      );
+
+      AudioBriefing.stop();
+      expect(stopSpy).toHaveBeenCalled();
+    });
+
+    it('returns none without falling back to cloud or browser voices if ParadeeTTS fails', async () => {
+      vi.spyOn(ParadeeTTS, 'speak').mockResolvedValue(false);
+      const cloudSpy = vi.spyOn(AudioBriefing, 'synthesizeNeuralAudio');
+      const browserSpy = vi.spyOn(AudioBriefing, 'speak');
+
+      const engine = await AudioBriefing.speakSmart('No fallback test.', {
+        voiceName: 'groq:autumn',
+      });
+      expect(engine).toBe('none');
+      expect(cloudSpy).not.toHaveBeenCalled();
+      expect(browserSpy).not.toHaveBeenCalled();
     });
   });
 });

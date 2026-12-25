@@ -73,7 +73,7 @@ export const ResearchPanel: React.FC<ResearchPanelProps> = ({ onOpenWorkspacePat
       setSpeakingNoteId(null);
     } else {
       setSpeakingNoteId(id);
-      AudioBriefing.speak(text, {
+      void AudioBriefing.speakSmart(text, {
         onEnd: () => setSpeakingNoteId(null),
         onError: () => setSpeakingNoteId(null),
       });

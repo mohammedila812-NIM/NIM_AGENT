@@ -2,8 +2,26 @@
  * Voice & Speech Synthesis Kernel (Phase 5)
  * Zero-dependency Web Speech API wrapper providing:
  *   1. Speech-to-Intent dictation (SpeechRecognition / webkitSpeechRecognition)
- *   2. Natural executive audio briefings (SpeechSynthesis)
+ *   2. On-device neural TTS exclusively via mesm-tts (Heart v2g+/v3/v4 + 9 Phonon voices)
  */
+import {
+  ParadeeTTS,
+  MESM_TTS_VOICES,
+  DEFAULT_MESM_VOICE_ID,
+  LOCAL_HEART_VOICE_ID,
+  normalizeMesmVoiceId,
+  getMesmVoiceSpec,
+  type MesmVoiceSpec,
+} from './paradee-tts';
+export {
+  ParadeeTTS,
+  MESM_TTS_VOICES,
+  DEFAULT_MESM_VOICE_ID,
+  LOCAL_HEART_VOICE_ID,
+  normalizeMesmVoiceId,
+  getMesmVoiceSpec,
+  type MesmVoiceSpec,
+};
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -23,6 +41,7 @@ export interface SpeechSynthesisOptions {
   onStart?: () => void;
   onEnd?: () => void;
   onError?: (error: string) => void;
+  onStatus?: (message: string) => void;
 }
 
 interface IWindowWithSpeech extends Window {
@@ -760,24 +779,20 @@ export function splitSpeechClauses(text: string): SpeechClause[] {
 }
 
 export interface NeuralVoicePreset {
-  id: string;        // e.g. 'groq:autumn', 'openai:nova'
-  provider: 'groq' | 'openai';
+  id: string;
+  provider: 'paradee';
   voice: string;
   label: string;
+  bundled: boolean;
 }
 
-export const AI_TTS_PRESETS: NeuralVoicePreset[] = [
-  { id: 'groq:autumn', provider: 'groq', voice: 'autumn', label: 'AI: Autumn (Groq Free ★)' },
-  { id: 'groq:diana', provider: 'groq', voice: 'diana', label: 'AI: Diana (Groq Free ★)' },
-  { id: 'groq:hannah', provider: 'groq', voice: 'hannah', label: 'AI: Hannah (Groq Free ★)' },
-  { id: 'groq:austin', provider: 'groq', voice: 'austin', label: 'AI: Austin (Groq Free ★)' },
-  { id: 'groq:daniel', provider: 'groq', voice: 'daniel', label: 'AI: Daniel (Groq Free ★)' },
-  { id: 'groq:troy', provider: 'groq', voice: 'troy', label: 'AI: Troy (Groq Free ★)' },
-  { id: 'openai:nova', provider: 'openai', voice: 'nova', label: 'AI: Nova (OpenAI ★)' },
-  { id: 'openai:coral', provider: 'openai', voice: 'coral', label: 'AI: Coral (OpenAI ★)' },
-  { id: 'openai:alloy', provider: 'openai', voice: 'alloy', label: 'AI: Alloy (OpenAI ★)' },
-  { id: 'openai:sage', provider: 'openai', voice: 'sage', label: 'AI: Sage (OpenAI ★)' },
-];
+export const AI_TTS_PRESETS: NeuralVoicePreset[] = MESM_TTS_VOICES.map((v) => ({
+  id: v.id,
+  provider: 'paradee',
+  voice: v.modelKey,
+  label: v.label,
+  bundled: v.bundled,
+}));
 
 export class AudioBriefing {
   private static sessionId = 0;
@@ -792,14 +807,15 @@ export class AudioBriefing {
   }
 
   public static isSpeaking(): boolean {
-    if (this.activeSpeaking || (this.activeAudio && !this.activeAudio.paused)) return true;
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
-    return window.speechSynthesis.speaking;
+    if (this.activeSpeaking || ParadeeTTS.isSpeaking() || (this.activeAudio && !this.activeAudio.paused)) return true;
+    if (typeof window === 'undefined' || !window.speechSynthesis) return false;
+    return !!window.speechSynthesis.speaking;
   }
 
   public static stop(): void {
     this.sessionId += 1;
     this.activeSpeaking = false;
+    ParadeeTTS.stop();
     if (this.pauseTimer) {
       clearTimeout(this.pauseTimer);
       this.pauseTimer = null;
@@ -819,7 +835,7 @@ export class AudioBriefing {
       try { URL.revokeObjectURL(this.activeAudioUrl); } catch { /* ignore */ }
       this.activeAudioUrl = null;
     }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
       window.speechSynthesis.cancel();
     }
   }
@@ -895,13 +911,14 @@ export class AudioBriefing {
   }
 
   /**
-   * High-quality playback: tries free Groq Orpheus / OpenAI neural TTS first (when configured),
-   * then smoothly falls back to ranked browser speechSynthesis with sentence pauses.
+   * mesm-tts exclusive playback: speaks using only the selected mesm-tts voice
+   * (Heart v2g+, Heart v3, Heart v4, or any of the 9 Phonon voices).
+   * No cloud TTS or browser SpeechSynthesis fallback.
    */
   public static async speakSmart(
     text: string,
     options?: SpeechSynthesisOptions,
-  ): Promise<'groq' | 'openai' | 'browser' | 'none'> {
+  ): Promise<'paradee' | 'none'> {
     this.stop();
     const spokenText = this.cleanForSpeech(text);
     if (!spokenText) return 'none';
@@ -909,59 +926,40 @@ export class AudioBriefing {
     let savedVoiceName = options?.voiceName;
     if (!savedVoiceName && typeof window !== 'undefined') {
       try {
-        savedVoiceName = window.localStorage?.getItem('nim_tts_voice_name') || 'auto';
+        savedVoiceName = window.localStorage?.getItem('nim_tts_voice_name') || DEFAULT_MESM_VOICE_ID;
       } catch {
-        savedVoiceName = 'auto';
+        savedVoiceName = DEFAULT_MESM_VOICE_ID;
       }
     }
-    const choice = savedVoiceName || 'auto';
+    const voiceId = normalizeMesmVoiceId(savedVoiceName);
     const mySession = this.sessionId;
-    const abort = new AbortController();
-    this.activeAbort = abort;
     this.activeSpeaking = true;
 
-    const wantsNeural = choice === 'auto' || choice.startsWith('groq:') || choice.startsWith('openai:');
-    if (wantsNeural && typeof Audio !== 'undefined' && typeof URL?.createObjectURL === 'function') {
-      const synth = await this.synthesizeNeuralAudio(spokenText, choice, abort.signal);
-      if (this.sessionId !== mySession) return 'none';
-      if (synth) {
-        try {
-          const objectUrl = URL.createObjectURL(synth.blob);
-          const audio = new Audio(objectUrl);
-          audio.playbackRate = Math.max(0.8, Math.min(1.4, options?.rate ?? 1.0));
-          this.activeAudio = audio;
-          this.activeAudioUrl = objectUrl;
-
-          audio.onplay = () => {
-            if (this.sessionId === mySession) options?.onStart?.();
-          };
-          audio.onended = () => {
-            if (this.sessionId !== mySession) return;
-            this.stop();
-            options?.onEnd?.();
-          };
-          audio.onerror = () => {
-            if (this.sessionId !== mySession) return;
-            this.stop();
-            options?.onError?.('Audio playback failed.');
-          };
-
-          await audio.play();
-          return synth.provider;
-        } catch {
-          if (this.sessionId !== mySession) return 'none';
-          this.activeAudio = null;
-          if (this.activeAudioUrl) {
-            try { URL.revokeObjectURL(this.activeAudioUrl); } catch { /* ignore */ }
-            this.activeAudioUrl = null;
-          }
-        }
-      }
-    }
+    const ok = await ParadeeTTS.speak(spokenText, {
+      voiceId,
+      rate: options?.rate ?? 1.0,
+      onStart: () => {
+        if (this.sessionId === mySession) options?.onStart?.();
+      },
+      onEnd: () => {
+        if (this.sessionId !== mySession) return;
+        this.activeSpeaking = false;
+        options?.onEnd?.();
+      },
+      onError: (err) => {
+        if (this.sessionId !== mySession) return;
+        this.activeSpeaking = false;
+        options?.onError?.(err);
+      },
+      onStatus: options?.onStatus,
+    });
 
     if (this.sessionId !== mySession) return 'none';
-    const ok = this.speak(text, { ...options, voiceName: choice });
-    return ok ? 'browser' : 'none';
+    if (!ok) {
+      this.activeSpeaking = false;
+      return 'none';
+    }
+    return 'paradee';
   }
 
   /** Warm up browser speech synthesis voices so first spoken reply picks a neural voice immediately. */

@@ -17,7 +17,7 @@ export default defineConfig({
       pages: ['sandbox.html'],
     },
     content_security_policy: {
-      extension_pages: "script-src 'self'; object-src 'self'; frame-src 'self'; child-src 'self';",
+      extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; frame-src 'self'; child-src 'self';",
       sandbox: "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; connect-src 'none'; img-src 'none'; media-src 'none'; frame-src 'none'; font-src 'none'; form-action 'none'; base-uri 'none';",
     },
     permissions: [
