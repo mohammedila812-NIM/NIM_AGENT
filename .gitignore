@@ -36,3 +36,7 @@ desktop.ini
 backups/
 promo-film/.openfilm/
 promo-film/*.mp4
+promo-reel/.openfilm/
+promo-reel/*.mp4
+promo-reel-2/.openfilm/
+promo-reel-2/*.mp4

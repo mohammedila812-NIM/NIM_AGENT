@@ -1,0 +1,602 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NIM Agent Reel #2 — 0-Token Macros</title>
+<style>
+  @font-face{
+    font-family:"Inter";
+    src:url("assets/InterVariable.woff2") format("woff2");
+    font-weight:100 900;
+    font-style:normal;
+    font-display:block;
+  }
+  @font-face{
+    font-family:"DepartureMono";
+    src:url("assets/DepartureMono-Regular.woff2") format("woff2");
+    font-weight:400;
+    font-style:normal;
+    font-display:block;
+  }
+  :root{
+    --bg:#090b0e; --card:#12161b; --card2:#191f26; --line:#262d36;
+    --ink:#f0f3f6; --muted:#8c96a2; --acc:#34d399; --acc-dark:#052016;
+    --red:#f87171; --amber:#fbbf24;
+    --sans:"Inter",system-ui,sans-serif;
+    --mono:"DepartureMono",ui-monospace,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:1080px;height:1920px;overflow:hidden;background:var(--bg);font-family:var(--sans);color:var(--ink);-webkit-font-smoothing:antialiased}
+  #stage{position:absolute;inset:0;overflow:hidden;background:var(--bg)}
+  #accentWash{position:absolute;inset:0;pointer-events:none;opacity:0}
+  #cam{position:absolute;left:0;top:0;width:1080px;height:1920px;transform-origin:0 0;will-change:transform}
+
+  /* ---------- Top safe-zone headline stack ---------- */
+  #scrimTop{position:absolute;left:0;top:0;width:1080px;height:520px;pointer-events:none;
+    background:linear-gradient(rgba(9,11,14,.98) 0,rgba(9,11,14,.94) 320px,rgba(9,11,14,.55) 420px,rgba(9,11,14,0) 520px)}
+  .kicker{position:absolute;left:72px;top:172px;font-family:var(--mono);font-size:21px;letter-spacing:.14em;text-transform:uppercase;
+    display:inline-flex;align-items:center;gap:12px;opacity:0}
+  .kicker i{width:11px;height:11px;border-radius:50%;display:block}
+  .cap{position:absolute;left:72px;top:218px;width:936px;font-size:84px;font-weight:760;letter-spacing:-.04em;line-height:1.06}
+  .ln{overflow:hidden;height:102px;padding-bottom:6px}
+  .ln>span{display:block;will-change:transform}
+  .mut{color:#78828e}
+  .red{color:var(--red)}
+  .accTxt{color:var(--acc)}
+
+  /* ---------- Live Telemetry Pill (Hook vs Replay contrast) ---------- */
+  #meter{position:absolute;left:72px;top:450px;height:68px;padding:0 26px;border-radius:34px;
+    background:#171214;border:1.5px solid #592629;display:flex;align-items:center;gap:20px;
+    font-family:var(--mono);font-size:24px;box-shadow:0 20px 50px rgba(0,0,0,.55);opacity:0}
+  #meter .dot{width:12px;height:12px;border-radius:50%;background:var(--red);flex:none}
+  #meter .sep{width:1px;height:26px;background:rgba(255,255,255,.15)}
+  #meter .val{font-weight:600;letter-spacing:-.01em}
+
+  /* ---------- Stylized Dashboard Browser Window ---------- */
+  #win{position:absolute;left:44px;top:565px;width:992px;height:860px;border-radius:32px;background:#161b21;
+    border:1.5px solid rgba(255,255,255,.09);overflow:hidden;
+    box-shadow:0 60px 150px rgba(0,0,0,.72),0 1px 0 rgba(255,255,255,.08) inset}
+  #chromeBar{position:absolute;left:0;top:0;width:992px;height:74px;background:#0e1216;border-bottom:1px solid var(--line);
+    display:flex;align-items:center;padding:0 24px;gap:12px}
+  .traffic{width:14px;height:14px;border-radius:50%;background:#2b323b}
+  #urlPill{margin-left:18px;flex:1;height:42px;border-radius:21px;background:#161b21;border:1px solid #242b33;
+    display:flex;align-items:center;padding:0 20px;gap:12px;font-family:var(--mono);font-size:20px;color:#aeb7c2}
+  #urlPill i{width:10px;height:10px;border-radius:50%;background:var(--acc)}
+  #appProgress{position:absolute;left:0;top:72px;height:3px;width:0;background:var(--acc)}
+
+  /* Dashboard interior */
+  #app{position:absolute;left:0;top:74px;width:992px;height:786px;background:#0f1318;padding:34px 36px}
+  #appHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:28px}
+  #appTitle{font-size:36px;font-weight:720;letter-spacing:-.025em}
+  #appSub{font-size:20px;color:var(--muted);margin-top:4px}
+  #exportBtn{height:58px;padding:0 28px;border-radius:16px;background:#1d242c;border:1.5px solid #303945;
+    color:var(--ink);font-size:23px;font-weight:650;display:flex;align-items:center;gap:12px;will-change:transform}
+
+  /* Filter tabs row */
+  #filterRow{display:flex;align-items:center;gap:14px;margin-bottom:26px}
+  .chip{height:48px;padding:0 24px;border-radius:24px;background:#171c23;border:1.5px solid #27303a;
+    font-size:21px;font-weight:560;color:#9da7b3;display:flex;align-items:center;gap:10px}
+  .chip .cnt{font-family:var(--mono);font-size:17px;padding:2px 8px;border-radius:10px;background:#232a33;color:#c5cdd6}
+
+  /* Orders table */
+  #tbl{border:1.5px solid var(--line);border-radius:20px;overflow:hidden;background:#12171d}
+  .tr{height:82px;display:flex;align-items:center;padding:0 26px;border-bottom:1px solid #1e242c;gap:20px;will-change:transform,opacity}
+  .tr:last-child{border-bottom:none}
+  .tr.hdr{height:56px;background:#161c24;font-family:var(--mono);font-size:16px;letter-spacing:.1em;color:#78828e;text-transform:uppercase}
+  .col-id{width:130px;font-family:var(--mono);font-size:21px;color:#aeb8c4}
+  .col-nm{flex:1;font-size:23px;font-weight:560;color:#eceff2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .col-st{width:165px}
+  .badge{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 15px;border-radius:18px;font-size:18px;font-weight:620}
+  .badge.pend{background:rgba(251,191,36,.14);color:#fbbf24;border:1px solid rgba(251,191,36,.32)}
+  .badge.paid{background:rgba(52,211,153,.13);color:#34d399;border:1px solid rgba(52,211,153,.28)}
+  .col-amt{width:135px;text-align:right;font-family:var(--mono);font-size:23px;font-weight:600}
+
+  /* Exported Toast inside app */
+  #csvToast{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);height:68px;padding:0 30px;border-radius:34px;
+    background:#0c1e18;border:1.5px solid var(--acc);color:var(--acc);display:flex;align-items:center;gap:14px;
+    font-size:24px;font-weight:650;box-shadow:0 24px 60px rgba(0,0,0,.6);opacity:0;white-space:nowrap}
+
+  /* Old-way red error/wait overlay stamp */
+  #oldStamp{position:absolute;right:40px;top:110px;padding:10px 22px;border-radius:12px;border:3px solid var(--red);
+    color:var(--red);font-family:var(--mono);font-size:26px;font-weight:700;letter-spacing:.1em;
+    transform:rotate(-8deg);background:rgba(20,10,12,.75);opacity:0}
+
+  /* ---------- Macro Recorder Drawer / Step Strip (floating below window) ---------- */
+  #macroCard{position:absolute;left:44px;top:1456px;width:992px;height:152px;border-radius:28px;
+    background:#12171d;border:1.5px solid var(--line);padding:20px 28px;
+    box-shadow:0 30px 70px rgba(0,0,0,.55);opacity:0}
+  #macroTop{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+  #macroTitle{display:flex;align-items:center;gap:14px;font-family:var(--mono);font-size:20px;letter-spacing:.08em}
+  #recDot{width:14px;height:14px;border-radius:50%;background:var(--red)}
+  #replayBadge{height:40px;padding:0 20px;border-radius:20px;background:rgba(52,211,153,.14);border:1px solid rgba(52,211,153,.4);
+    color:var(--acc);font-family:var(--mono);font-size:18px;font-weight:600;display:flex;align-items:center;gap:8px;opacity:0}
+  #stepRow{display:flex;align-items:center;gap:16px}
+  .mpill{flex:1;height:60px;border-radius:16px;background:#192028;border:1.5px solid #28313c;
+    display:flex;align-items:center;gap:12px;padding:0 18px;font-size:21px;font-weight:600;opacity:0}
+  .mpill .num{width:30px;height:30px;border-radius:50%;background:#262f3a;color:#cfd6de;font-family:var(--mono);font-size:17px;
+    display:flex;align-items:center;justify-content:center;flex:none}
+  .mpill .txt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* ---------- Dynamic Island (Voice / Theme indicator) ---------- */
+  #island{position:absolute;left:50%;top:1456px;height:152px;width:992px;transform:translateX(-50%);
+    border-radius:36px;background:#0e1217;border:1.5px solid var(--acc);padding:24px 34px;
+    box-shadow:0 36px 90px rgba(0,0,0,.75);display:flex;align-items:center;gap:26px;opacity:0}
+  #islandIco{width:76px;height:76px;border-radius:50%;background:rgba(52,211,153,.14);border:1.5px solid rgba(52,211,153,.45);
+    display:flex;align-items:center;justify-content:center;flex:none}
+  #eq{display:flex;align-items:center;gap:5px;height:36px}
+  #eq b{display:block;width:5px;border-radius:3px;background:var(--acc);height:8px}
+  #islandBody{flex:1;min-width:0}
+  #islandTag{font-family:var(--mono);font-size:17px;letter-spacing:.12em;color:var(--acc);margin-bottom:8px;text-transform:uppercase}
+  #islandMsg{font-size:28px;font-weight:600;line-height:1.25;letter-spacing:-.015em;color:#f0f3f6}
+
+  /* ---------- 4-Theme Swatch Strip ---------- */
+  #themeRow{position:absolute;left:72px;top:452px;display:flex;gap:14px;opacity:0}
+  .tchip{height:52px;padding:0 22px;border-radius:26px;background:#14191f;border:1.5px solid #262e38;
+    font-size:20px;font-weight:620;color:#8c96a2;display:flex;align-items:center;gap:10px}
+  .tchip i{width:14px;height:14px;border-radius:50%;display:block}
+
+  /* ---------- Cursor + Ripple ---------- */
+  #cursor{position:absolute;left:0;top:0;width:48px;height:48px;opacity:0;filter:drop-shadow(0 8px 12px rgba(0,0,0,.5));z-index:20}
+  #ripple{position:absolute;left:0;top:0;width:24px;height:24px;margin:-12px 0 0 -12px;border-radius:50%;border:4px solid var(--acc);opacity:0;z-index:19}
+
+  /* ---------- End CTA / Seamless Loop Card ---------- */
+  #cta{position:absolute;inset:0;opacity:0;background:radial-gradient(circle at 50% 42%,rgba(52,211,153,.11),transparent 58%),#090b0e}
+  #ctaLogo{position:absolute;left:420px;top:430px;width:240px;height:240px;border-radius:50%;overflow:hidden;
+    box-shadow:0 30px 90px rgba(0,0,0,.65),0 0 0 2px rgba(52,211,153,.32)}
+  #ctaLogo img{width:100%;height:100%;object-fit:cover;display:block}
+  #cta .abs{position:absolute;left:0;width:1080px;text-align:center}
+  #ctaName{top:724px;font-size:108px;font-weight:780;letter-spacing:-.045em;height:132px;line-height:1.1}
+  #ctaSub{top:856px;font-size:38px;color:#aeb7c2;font-weight:460;letter-spacing:-.015em;height:58px}
+  #ctaPill{position:absolute;left:50%;top:968px;transform:translateX(-50%);height:92px;padding:0 48px;border-radius:46px;
+    background:var(--acc);color:#031810;font-size:38px;font-weight:780;letter-spacing:-.02em;
+    display:flex;align-items:center;gap:14px;box-shadow:0 24px 60px rgba(52,211,153,.28)}
+  #ctaMeta{top:1110px;font-size:28px;font-weight:580;color:#d6dce3;line-height:1.6}
+  #ctaMeta .m{color:#8c96a2;font-weight:450}
+  #ctaHandle{top:1244px;font-family:var(--mono);font-size:26px;color:var(--acc);letter-spacing:.04em}
+
+  #grain{position:absolute;left:0;top:0;width:1400px;height:2200px;opacity:.08;mix-blend-mode:overlay;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="accentWash"></div>
+
+  <div id="cam">
+    <div id="win">
+      <div id="chromeBar">
+        <div class="traffic"></div><div class="traffic"></div><div class="traffic"></div>
+        <div id="urlPill"><i id="urlDot"></i><span>orders.acme.app/dashboard</span></div>
+      </div>
+      <div id="appProgress"></div>
+
+      <div id="app">
+        <div id="appHead">
+          <div>
+            <div id="appTitle">Daily Orders</div>
+            <div id="appSub">Updated 2 min ago · 6 rows</div>
+          </div>
+          <div id="exportBtn">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>
+            <span>Export CSV</span>
+          </div>
+        </div>
+
+        <div id="filterRow">
+          <div class="chip" id="chAll">All <span class="cnt">6</span></div>
+          <div class="chip" id="chPend">Pending <span class="cnt">4</span></div>
+          <div class="chip" id="chPaid">Paid <span class="cnt">2</span></div>
+        </div>
+
+        <div id="tbl">
+          <div class="tr hdr">
+            <div class="col-id">Order</div>
+            <div class="col-nm">Customer</div>
+            <div class="col-st">Status</div>
+            <div class="col-amt">Total</div>
+          </div>
+          <div class="tr" id="r0"><div class="col-id">#4821</div><div class="col-nm">Northwind Studio</div><div class="col-st"><span class="badge pend">Pending</span></div><div class="col-amt">$420</div></div>
+          <div class="tr" id="r1"><div class="col-id">#4822</div><div class="col-nm">Kite Labs</div><div class="col-st"><span class="badge paid">Paid</span></div><div class="col-amt">$1,180</div></div>
+          <div class="tr" id="r2"><div class="col-id">#4823</div><div class="col-nm">Maya Patel</div><div class="col-st"><span class="badge pend">Pending</span></div><div class="col-amt">$295</div></div>
+          <div class="tr" id="r3"><div class="col-id">#4824</div><div class="col-nm">Orbit Cloud</div><div class="col-st"><span class="badge pend">Pending</span></div><div class="col-amt">$890</div></div>
+          <div class="tr" id="r4"><div class="col-id">#4825</div><div class="col-nm">Drift Design</div><div class="col-st"><span class="badge paid">Paid</span></div><div class="col-amt">$640</div></div>
+          <div class="tr" id="r5"><div class="col-id">#4826</div><div class="col-nm">Solis Robotics</div><div class="col-st"><span class="badge pend">Pending</span></div><div class="col-amt">$1,540</div></div>
+        </div>
+
+        <div id="oldStamp">SLOW &amp; PAID</div>
+        <div id="csvToast">
+          <svg width="26" height="26" viewBox="0 0 28 28"><circle cx="14" cy="14" r="14" fill="currentColor"/><path d="M8 14.5l4 4 8-9" fill="none" stroke="#031810" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span id="csvToastTxt">4 pending orders exported · 0.6s</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Macro recorder bar -->
+    <div id="macroCard">
+      <div id="macroTop">
+        <div id="macroTitle"><i id="recDot"></i><span id="macroLbl">RECORDING MACRO · "MORNING CHECK"</span></div>
+        <div id="replayBadge">0 TOKENS · $0.00</div>
+      </div>
+      <div id="stepRow">
+        <div class="mpill" id="mp1"><div class="num">1</div><div class="txt">Open Orders</div></div>
+        <div class="mpill" id="mp2"><div class="num">2</div><div class="txt">Filter: Pending</div></div>
+        <div class="mpill" id="mp3"><div class="num">3</div><div class="txt">Export CSV</div></div>
+      </div>
+    </div>
+
+    <!-- Dynamic Island (Offline Voice) -->
+    <div id="island">
+      <div id="islandIco"><div id="eq"><b></b><b></b><b></b><b></b><b></b></div></div>
+      <div id="islandBody">
+        <div id="islandTag">OFFLINE VOICE · LOCAL WASM</div>
+        <div id="islandMsg">“Morning check done. 4 pending orders exported.”</div>
+      </div>
+    </div>
+
+    <div id="ripple"></div>
+    <div id="cursor">
+      <svg width="48" height="48" viewBox="0 0 24 24"><path d="M4 2.5l15 8.2-6.6 1.9 3.6 6.6-2.7 1.4-3.6-6.7L5 18.2z" fill="#fff" stroke="#090b0e" stroke-width="1.6" stroke-linejoin="round"/></svg>
+    </div>
+  </div>
+
+  <!-- Top editorial scrim + kinetic headlines -->
+  <div id="scrimTop"></div>
+  <div class="kicker" id="kicker"><i id="kDot"></i><span id="kTxt">OLD WAY</span></div>
+  <div class="cap" id="cap0"></div>
+  <div class="cap" id="cap1"></div>
+  <div class="cap" id="cap2"></div>
+  <div class="cap" id="cap3"></div>
+  <div class="cap" id="cap4"></div>
+
+  <!-- Token / Cost live pill -->
+  <div id="meter">
+    <i class="dot" id="mDot"></i>
+    <span class="val" id="mTok">0 tokens</span>
+    <span class="sep"></span>
+    <span class="val" id="mCost">$0.00</span>
+    <span class="sep"></span>
+    <span class="val" id="mTime">0.0s</span>
+  </div>
+
+  <!-- 4-Theme switcher chips -->
+  <div id="themeRow">
+    <div class="tchip" id="th0"><i style="background:#34d399"></i>Emerald</div>
+    <div class="tchip" id="th1"><i style="background:#22d3ee"></i>Cyan</div>
+    <div class="tchip" id="th2"><i style="background:#a78bfa"></i>Iris</div>
+    <div class="tchip" id="th3"><i style="background:#fbbf24"></i>Amber</div>
+  </div>
+
+  <!-- End CTA + seamless loop bridge -->
+  <div id="cta">
+    <div id="ctaLogo"><img src="logo.png" alt="NIM Agent"></div>
+    <div class="abs" id="ctaName">NIM Agent</div>
+    <div class="abs" id="ctaSub">Record once. Replay free forever.</div>
+    <div id="ctaPill">Comment “NIM”</div>
+    <div class="abs" id="ctaMeta">Chrome · Edge · Brave<br><span class="m">Open source · Zero backend · v1.6.0</span></div>
+    <div class="abs" id="ctaHandle">@nim_agent_updates</div>
+  </div>
+
+  <canvas id="grain" width="700" height="1100"></canvas>
+</div>
+
+<script>
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const seg=(t,s,d)=>clamp((t-s)/d);
+const lerp=(a,b,u)=>a+(b-a)*u;
+const eOutExpo=u=>u>=1?1:1-Math.pow(2,-10*u);
+const eInOut=u=>u<.5?4*u*u*u:1-Math.pow(-2*u+2,3)/2;
+const eIn3=u=>u*u*u;
+const eOut3=u=>1-Math.pow(1-u,3);
+const spring=u=>u>=1?1:1-Math.exp(-8*u)*Math.cos(7.5*u);
+const hash=n=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x)};
+const $=id=>document.getElementById(id);
+
+function hexToRgb(h){const v=parseInt(h.slice(1),16);return[(v>>16)&255,(v>>8)&255,v&255];}
+function mixHex(a,b,u){const A=hexToRgb(a),B=hexToRgb(b);return`rgb(${Math.round(lerp(A[0],B[0],u))},${Math.round(lerp(A[1],B[1],u))},${Math.round(lerp(A[2],B[2],u))})`;}
+
+/* Build kinetic captions */
+function buildCap(id,lines){
+  const el=$(id);
+  el.innerHTML=lines.map(l=>`<div class="ln"><span>${l}</span></div>`).join("");
+  return [...el.querySelectorAll(".ln>span")];
+}
+const CAPS=[
+  {sp:buildCap("cap0",['Stop paying AI','<span class="red">for the same clicks.</span>']),in:0.0,out:2.25},
+  {sp:buildCap("cap1",['Record it once.','<span class="mut">Save as a macro.</span>']),in:2.45,out:6.55},
+  {sp:buildCap("cap2",['Replay at <span class="accTxt">0 tokens.</span>','<span class="mut">Forever.</span>']),in:6.75,out:9.55},
+  {sp:buildCap("cap3",['Offline voice.','<span class="mut">Zero cloud TTS.</span>']),in:9.75,out:12.2},
+  {sp:buildCap("cap4",['4 live themes.','<span class="mut">Zero backend.</span>']),in:12.4,out:14.75}
+];
+function capFrame(c,t){
+  c.sp.forEach((s,i)=>{
+    const pin=c.in===0?(t>17.45?eOutExpo(seg(t,17.52+i*0.04,0.4)):1):eOutExpo(seg(t,c.in+i*0.08,0.52));
+    const pout=c.in===0&&t>17.45?0:eIn3(seg(t,c.out+i*0.04,0.24));
+    s.style.transform=`translateY(${(((1-pin)*116)-pout*116).toFixed(2)}%)`;
+  });
+}
+
+/* Grain texture (deterministic per frame) */
+(function(){
+  const c=$("grain"),g=c.getContext("2d"),im=g.createImageData(c.width,c.height);
+  for(let i=0;i<im.data.length;i+=4){
+    const v=128+(hash(i*0.37)-0.5)*145;
+    im.data[i]=im.data[i+1]=im.data[i+2]=v;im.data[i+3]=255;
+  }
+  g.putImageData(im,0,0);
+})();
+
+/* Bezier helper */
+function bez(p0,c1,c2,p1,u){
+  const v=1-u;
+  return [
+    v*v*v*p0[0]+3*v*v*u*c1[0]+3*v*u*u*c2[0]+u*u*u*p1[0],
+    v*v*v*p0[1]+3*v*v*u*c1[1]+3*v*u*u*c2[1]+u*u*u*p1[1]
+  ];
+}
+
+/* Camera keyframes (world center 540,960) */
+const CK=[
+  {t:0.0,  cx:540,cy:960,s:0.99,r:-0.35},
+  {t:2.25, cx:540,cy:975,s:1.03,r:0.25},
+  {t:2.55, cx:540,cy:995,s:1.00,r:0.0},
+  {t:4.6,  cx:515,cy:865,s:1.05,r:-0.10},
+  {t:6.3,  cx:565,cy:865,s:1.05,r:0.08},
+  {t:6.85, cx:540,cy:995,s:1.02,r:0.0},
+  {t:9.5,  cx:540,cy:990,s:1.06,r:-0.1},
+  {t:10.0, cx:540,cy:1150,s:1.08,r:0.0},
+  {t:12.2, cx:540,cy:1135,s:1.10,r:0.1},
+  {t:12.55,cx:540,cy:985,s:0.99,r:0.0},
+  {t:14.9, cx:540,cy:985,s:1.03,r:0.0},
+  {t:18.0, cx:540,cy:960,s:0.99,r:-0.35}
+];
+function camAt(t){
+  let i=0;while(i<CK.length-2&&t>=CK[i+1].t)i++;
+  const a=CK[i],b=CK[i+1],h=b.t-a.t,u=eInOut(clamp((t-a.t)/h));
+  return{
+    cx:lerp(a.cx,b.cx,u)+Math.sin(t*0.9)*3,
+    cy:lerp(a.cy,b.cy,u)+Math.cos(t*0.7)*4,
+    s:lerp(a.s,b.s,u),
+    r:lerp(a.r,b.r,u)+Math.sin(t*0.5)*0.08
+  };
+}
+
+/* Theme morph accents */
+const THEMES=["#34d399","#22d3ee","#a78bfa","#fbbf24"];
+function accentAt(t){
+  if(t<2.4)return "#f87171";
+  if(t<12.5)return "#34d399";
+  if(t<13.15)return mixHex(THEMES[0],THEMES[1],eInOut(seg(t,12.5,0.22)));
+  if(t<13.8)return mixHex(THEMES[1],THEMES[2],eInOut(seg(t,13.15,0.22)));
+  if(t<14.45)return mixHex(THEMES[2],THEMES[3],eInOut(seg(t,13.8,0.22)));
+  return mixHex(THEMES[3],THEMES[0],eInOut(seg(t,14.45,0.22)));
+}
+
+/* Main interactive coordinates inside stage */
+const PT_PEND=[268,816];
+const PT_EXPORT=[892,728];
+const PT_ALL=[136,816];
+
+const CLICKS=[0.55,1.15,1.72,4.42,5.68,7.48,8.02];
+
+function cursorAt(t){
+  let pos=[620,1040],op=0;
+  if(t<2.3){
+    op=1;
+    if(t<0.55)pos=bez([680,1060],[500,980],[360,860],PT_PEND,eInOut(seg(t,0.0,0.52)));
+    else if(t<1.15)pos=bez(PT_PEND,[490,770],[720,760],PT_EXPORT,eInOut(seg(t,0.58,0.54)));
+    else if(t<1.72)pos=bez(PT_EXPORT,[680,960],[340,940],PT_ALL,eInOut(seg(t,1.18,0.5)));
+    else pos=bez(PT_ALL,[360,860],[600,820],PT_EXPORT,eInOut(seg(t,1.75,0.45)));
+    // Add jitter for "manual frustration"
+    pos=[pos[0]+Math.sin(t*31)*5,pos[1]+Math.cos(t*27)*4];
+  } else if(t<6.4){
+    op=eOut3(seg(t,2.55,0.35))*(1-seg(t,6.1,0.3));
+    if(t<4.42)pos=bez([700,1120],[520,1020],[340,900],PT_PEND,eInOut(seg(t,3.1,1.25)));
+    else if(t<5.68)pos=bez(PT_PEND,[460,760],[720,730],PT_EXPORT,eInOut(seg(t,4.55,1.05)));
+    else pos=[PT_EXPORT[0]+Math.sin(t*2)*2,PT_EXPORT[1]+Math.cos(t*1.8)*2];
+  } else if(t<8.6){
+    op=eOut3(seg(t,6.8,0.22))*(1-seg(t,8.35,0.25));
+    if(t<7.48)pos=bez([540,1020],[400,900],[320,860],PT_PEND,eInOut(seg(t,6.85,0.55)));
+    else if(t<8.02)pos=bez(PT_PEND,[540,740],[740,730],PT_EXPORT,eInOut(seg(t,7.52,0.45)));
+    else pos=PT_EXPORT;
+  }
+  return{pos,op};
+}
+
+function clickState(t){
+  let press=0,rp=null;
+  for(const c of CLICKS){
+    if(t>=c-0.06&&t<=c+0.14)press=Math.max(press,1-Math.abs(t-c)/0.12*0.85);
+    if(t>=c&&t<=c+0.5)rp={c,u:(t-c)/0.5};
+  }
+  return{press:clamp(press),rp};
+}
+
+const eqBars=[...document.querySelectorAll("#eq b")];
+const rows=[0,1,2,3,4,5].map(i=>$("r"+i));
+const tchips=[0,1,2,3].map(i=>$("th"+i));
+
+function frame(t){
+  /* Accent color morph */
+  const acc=accentAt(t);
+  document.documentElement.style.setProperty("--acc",acc);
+  $("urlDot").style.background=acc;
+  $("appProgress").style.background=acc;
+  $("accentWash").style.background=`radial-gradient(circle at 50% 38%,${acc},transparent 62%)`;
+  const washOp=t>=12.4&&t<15.0?0.13:(t<2.4?0.06:0.05);
+  $("accentWash").style.opacity=washOp.toFixed(3);
+
+  /* Camera with subtle beat kick */
+  const c=camAt(t);
+  const kick=CLICKS.reduce((m,ct)=>Math.max(m,t>=ct&&t<ct+0.25?Math.exp(-(t-ct)*14)*0.018:0),0);
+  const shake=t<2.2?Math.sin(t*42)*1.8:0;
+  $("cam").style.transform=`translate(540px,960px) rotate(${c.r.toFixed(3)}deg) scale(${(c.s+kick).toFixed(4)}) translate(${(-c.cx+shake).toFixed(2)}px,${(-c.cy).toFixed(2)}px)`;
+
+  /* Kicker label */
+  const k=$("kicker"),kDot=$("kDot"),kTxt=$("kTxt");
+  if(t<2.35){k.style.opacity=1;k.style.color="#f87171";kDot.style.background="#f87171";kTxt.textContent="OLD WAY · MANUAL + PAID";}
+  else if(t<6.65){k.style.opacity=eOut3(seg(t,2.45,0.25));k.style.color="#34d399";kDot.style.background="#f87171";kTxt.textContent="STEP 1 · RECORD MACRO";}
+  else if(t<9.65){k.style.opacity=eOut3(seg(t,6.75,0.25));k.style.color="#34d399";kDot.style.background="#34d399";kTxt.textContent="STEP 2 · INSTANT REPLAY";}
+  else if(t<12.3){k.style.opacity=eOut3(seg(t,9.75,0.25));k.style.color="#34d399";kDot.style.background="#34d399";kTxt.textContent="BONUS · LOCAL WASM TTS";}
+  else if(t<14.85){k.style.opacity=eOut3(seg(t,12.4,0.25));k.style.color=acc;kDot.style.background=acc;kTxt.textContent="CUSTOMIZE · 4 THEMES";}
+  else{k.style.opacity=(1-seg(t,14.85,0.2)).toFixed(3);}
+
+  /* Captions */
+  CAPS.forEach(cc=>capFrame(cc,t));
+
+  /* Live token/cost meter (0-2.4s burning red, 6.7-9.6s zero emerald!) */
+  const meter=$("meter");
+  if(t<2.35){
+    meter.style.opacity=1;
+    meter.style.background="#1b1214";
+    meter.style.borderColor="#6e2c30";
+    meter.style.color="#fca5a5";
+    $("mDot").style.background="#f87171";
+    const u=seg(t,0.0,2.2);
+    $("mTok").textContent=`${Math.round(lerp(820,4280,u)).toLocaleString()} tokens`;
+    $("mCost").textContent=`$${lerp(0.02,0.14,u).toFixed(2)}`;
+    $("mTime").textContent=`${lerp(2.1,18.4,u).toFixed(1)}s`;
+  } else if(t>=6.68&&t<9.6){
+    const mp=spring(seg(t,6.68,0.45));
+    const mo=1-seg(t,9.35,0.25);
+    meter.style.opacity=(clamp(mp)*mo).toFixed(3);
+    meter.style.background="#0d1e18";
+    meter.style.borderColor="#34d399";
+    meter.style.color="#6ee7b7";
+    $("mDot").style.background="#34d399";
+    const ru=seg(t,6.9,0.65);
+    $("mTok").textContent="0 tokens";
+    $("mCost").textContent="$0.00";
+    $("mTime").textContent=`${lerp(0.0,0.6,ru).toFixed(1)}s`;
+  } else {
+    meter.style.opacity=0;
+  }
+
+  /* Old-way stamp */
+  const os=(t>0.95&&t<2.28)?spring(seg(t,0.95,0.32))*(1-seg(t,2.15,0.12)):0;
+  $("oldStamp").style.opacity=clamp(os).toFixed(3);
+  $("oldStamp").style.transform=`rotate(-8deg) scale(${(1.25-0.25*Math.min(1,os)).toFixed(3)})`;
+
+  /* Filter state: filter out Paid rows (#1, #4) when Pending clicked */
+  const pendOn=(t>=4.42&&t<6.4)||(t>=7.48&&t<9.7);
+  $("chPend").style.background=pendOn?"rgba(52,211,153,.14)":"#171c23";
+  $("chPend").style.borderColor=pendOn?acc:"#27303a";
+  $("chPend").style.color=pendOn?"#f0f3f6":"#9da7b3";
+  $("chAll").style.background=!pendOn?"#232a33":"#171c23";
+  $("chAll").style.color=!pendOn?"#f0f3f6":"#9da7b3";
+  const filtAmt=pendOn?eInOut(seg(t,t<6.4?4.42:7.48,0.28)):0;
+  [1,4].forEach(idx=>{
+    rows[idx].style.opacity=(1-filtAmt*0.82).toFixed(3);
+    rows[idx].style.transform=`scale(${(1-filtAmt*0.03).toFixed(3)})`;
+  });
+
+  /* Export button press */
+  const ep=(t>=5.62&&t<=5.86)||(t>=7.96&&t<=8.18)||(t>=1.10&&t<=1.28)?1:0;
+  const exHi=pendOn&&(t>=5.2||t>=7.8);
+  $("exportBtn").style.transform=`scale(${(1-0.08*ep).toFixed(3)})`;
+  $("exportBtn").style.borderColor=exHi?acc:"#303945";
+  $("exportBtn").style.background=exHi?acc:"#1d242c";
+  $("exportBtn").style.color=exHi?"#031810":"#f0f3f6";
+
+  /* Top loading bar during replay */
+  const lp=(t>=6.9&&t<8.15)?seg(t,6.9,1.15):0;
+  $("appProgress").style.width=(lp*992).toFixed(0)+"px";
+  $("appProgress").style.opacity=(t>=6.9&&t<8.35)?1-seg(t,8.1,0.25):0;
+
+  /* Exported CSV toast */
+  const toastA=Math.max(
+    (t>=5.78&&t<6.62)?spring(seg(t,5.78,0.38))*(1-seg(t,6.4,0.2)):0,
+    (t>=8.06&&t<9.7)?spring(seg(t,8.06,0.38))*(1-seg(t,9.45,0.25)):0
+  );
+  $("csvToast").style.opacity=clamp(toastA).toFixed(3);
+  $("csvToast").style.transform=`translateX(-50%) translateY(${((1-Math.min(1,toastA))*26).toFixed(1)}px)`;
+  $("csvToastTxt").textContent=t<6.65?"Macro saved · 3 steps recorded":"4 pending orders exported · 0.6s";
+
+  /* Macro recorder card (2.6–9.6s) */
+  const mcIn=spring(seg(t,2.55,0.5));
+  const mcOut=1-eInOut(seg(t,9.45,0.28));
+  $("macroCard").style.opacity=(t>=2.55&&t<9.75)?(clamp(mcIn)*mcOut).toFixed(3):0;
+  $("macroCard").style.transform=`translateY(${((1-Math.min(1,mcIn))*34).toFixed(1)}px)`;
+  const isRec=t<6.65;
+  $("recDot").style.background=isRec?"#f87171":acc;
+  $("recDot").style.opacity=isRec?(0.55+0.45*Math.sin(t*10)).toFixed(2):"1";
+  $("macroLbl").textContent=isRec?'RECORDING · "MORNING CHECK"':'REPLAYING · "MORNING CHECK"';
+  $("replayBadge").style.opacity=isRec?0:eOut3(seg(t,6.72,0.3)).toFixed(3);
+  $("replayBadge").style.borderColor=acc;
+  $("replayBadge").style.color=acc;
+
+  const mpTimes=isRec?[3.05,4.42,5.68]:[6.92,7.48,8.02];
+  mpTimes.forEach((mt,i)=>{
+    const el=$("mp"+(i+1));
+    const p=isRec?spring(seg(t,mt,0.38)):1;
+    el.style.opacity=clamp(p).toFixed(3);
+    const active=!isRec&&t>=mt;
+    el.style.borderColor=active||(!active&&isRec&&t>=mt)?acc:"#28313c";
+    el.style.background=active?"rgba(52,211,153,.13)":"#192028";
+    el.querySelector(".num").style.background=active||isRec&&t>=mt?acc:"#262f3a";
+    el.querySelector(".num").style.color=active||isRec&&t>=mt?"#031810":"#cfd6de";
+  });
+
+  /* Dynamic Island — Offline Neural Voice (9.8–12.35s) */
+  const islIn=spring(seg(t,9.75,0.48));
+  const islOut=1-eInOut(seg(t,12.15,0.28));
+  $("island").style.opacity=(t>=9.75&&t<12.45)?(clamp(islIn)*islOut).toFixed(3):0;
+  $("island").style.transform=`translateX(-50%) translateY(${((1-Math.min(1,islIn))*38).toFixed(1)}px)`;
+  eqBars.forEach((b,i)=>{
+    const h=8+24*Math.abs(Math.sin(t*11+i*1.4)*Math.cos(t*4.7+i*0.9));
+    b.style.height=h.toFixed(1)+"px";
+    b.style.background=acc;
+  });
+
+  /* 4-Theme chips strip (12.4–14.95s) */
+  const trOp=(t>=12.4&&t<15.0)?eOut3(seg(t,12.4,0.25))*(1-seg(t,14.75,0.22)):0;
+  $("themeRow").style.opacity=trOp.toFixed(3);
+  const activeTh=t<13.15?0:t<13.8?1:t<14.45?2:3;
+  tchips.forEach((ch,i)=>{
+    const on=i===activeTh;
+    ch.style.borderColor=on?THEMES[i]:"#262e38";
+    ch.style.color=on?"#f0f3f6":"#8c96a2";
+    ch.style.background=on?"#1b212a":"#14191f";
+    ch.style.transform=`scale(${on?1.04:0.97})`;
+  });
+
+  /* Cursor + Ripple */
+  const cp=cursorAt(t);
+  const cs=clickState(t);
+  $("cursor").style.opacity=clamp(cp.op).toFixed(3);
+  $("cursor").style.transform=`translate(${cp.pos[0].toFixed(2)}px,${cp.pos[1].toFixed(2)}px) scale(${(1-0.16*cs.press).toFixed(3)})`;
+  if(cs.rp){
+    const u=eOut3(cs.rp.u);
+    $("ripple").style.opacity=((1-cs.rp.u)*0.75).toFixed(3);
+    $("ripple").style.left=cp.pos[0].toFixed(1)+"px";
+    $("ripple").style.top=cp.pos[1].toFixed(1)+"px";
+    $("ripple").style.borderColor=t<2.4?"#f87171":acc;
+    $("ripple").style.transform=`scale(${(1+u*4.2).toFixed(3)})`;
+  } else {
+    $("ripple").style.opacity=0;
+  }
+
+  /* End CTA + seamless loop bridge back to frame 0 */
+  const ctaIn=eInOut(seg(t,14.8,0.45));
+  const loopOut=1-eInOut(seg(t,17.52,0.48));
+  $("cta").style.opacity=(ctaIn*loopOut).toFixed(3);
+  $("cam").style.opacity=(1-0.88*ctaIn*loopOut).toFixed(3);
+  const lg=spring(seg(t,14.95,0.65));
+  $("ctaLogo").style.transform=`translateY(${((1-lg)*40).toFixed(1)}px) scale(${(0.82+0.18*lg).toFixed(3)})`;
+  const pillPulse=1+0.035*Math.sin((t-15.4)*5.5)*(t>15.4&&t<17.5?1:0);
+  $("ctaPill").style.transform=`translateX(-50%) scale(${pillPulse.toFixed(3)})`;
+
+  /* Deterministic grain */
+  const fi=Math.floor(t*30+0.001);
+  $("grain").style.transform=`translate(${(-hash(fi*1.7)*300).toFixed(0)}px,${(-hash(fi*2.3)*500).toFixed(0)}px) scale(1.6)`;
+  $("grain").style.transformOrigin="0 0";
+}
+
+const imgsReady=Promise.all([...document.images].map(im=>im.complete?Promise.resolve():new Promise(r=>{im.onload=r;im.onerror=r;})));
+window.film={
+  duration:18.0,
+  fps:30,
+  ready:Promise.all([document.fonts.ready,imgsReady]),
+  frame
+};
+</script>
+</body>
+</html>
