@@ -5,19 +5,22 @@
  */
 
 import { vfs } from './vfs';
+import type { PersistenceContext } from '../security/incognito';
 
 export async function executeWorkspaceCreateFile(
   path: string,
   content: string,
   tags?: string[],
-  overwrite?: boolean
+  overwrite?: boolean,
+  persistence?: PersistenceContext,
 ): Promise<string> {
   try {
-    await vfs.init();
+    await vfs.init(persistence);
     const file = await vfs.writeFile(path, content, {
       createdBy: 'agent',
       tags: tags ?? [],
       overwrite: overwrite ?? true,
+      persistence,
     });
     return `WORKSPACE_SUCCESS: File created at "${file.path}" (${file.sizeBytes} bytes, ${file.extension}).`;
   } catch (err: unknown) {
@@ -27,12 +30,14 @@ export async function executeWorkspaceCreateFile(
 
 export async function executeWorkspaceAppendFile(
   path: string,
-  text: string
+  text: string,
+  persistence?: PersistenceContext,
 ): Promise<string> {
   try {
-    await vfs.init();
+    await vfs.init(persistence);
     const file = await vfs.appendFile(path, text, {
       createdBy: 'agent',
+      persistence,
     });
     return `WORKSPACE_SUCCESS: Appended to "${file.path}". Total file size now ${file.sizeBytes} bytes.`;
   } catch (err: unknown) {
@@ -40,10 +45,13 @@ export async function executeWorkspaceAppendFile(
   }
 }
 
-export async function executeWorkspaceReadFile(path: string): Promise<string> {
+export async function executeWorkspaceReadFile(
+  path: string,
+  persistence?: PersistenceContext,
+): Promise<string> {
   try {
-    await vfs.init();
-    const file = await vfs.readFile(path);
+    await vfs.init(persistence);
+    const file = await vfs.readFile(path, persistence);
     if (!file) {
       return `WORKSPACE_ERROR: File not found at "${path}". Use workspace_list_files to see existing files.`;
     }
@@ -57,13 +65,14 @@ ${file.content}
 
 export async function executeWorkspaceListFiles(
   directory?: string,
-  recursive?: boolean
+  recursive?: boolean,
+  persistence?: PersistenceContext,
 ): Promise<string> {
   try {
-    await vfs.init();
+    await vfs.init(persistence);
     const targetDir = directory || '/';
-    const files = await vfs.listFiles(targetDir, recursive ?? true);
-    const folders = await vfs.listFolders(targetDir);
+    const files = await vfs.listFiles(targetDir, recursive ?? true, persistence);
+    const folders = await vfs.listFolders(targetDir, persistence);
 
     if (files.length === 0 && folders.length === 0) {
       return `WORKSPACE: Directory "${targetDir}" is currently empty.`;
@@ -86,11 +95,12 @@ export async function executeWorkspaceListFiles(
 
 export async function executeWorkspaceDeleteFile(
   path: string,
-  permanent?: boolean
+  permanent?: boolean,
+  persistence?: PersistenceContext,
 ): Promise<string> {
   try {
-    await vfs.init();
-    const success = await vfs.deleteFile(path, permanent ?? false);
+    await vfs.init(persistence);
+    const success = await vfs.deleteFile(path, permanent ?? false, persistence);
     if (!success) {
       return `WORKSPACE_ERROR: File at "${path}" not found.`;
     }
@@ -102,10 +112,13 @@ export async function executeWorkspaceDeleteFile(
   }
 }
 
-export async function executeWorkspaceSearch(query: string): Promise<string> {
+export async function executeWorkspaceSearch(
+  query: string,
+  persistence?: PersistenceContext,
+): Promise<string> {
   try {
-    await vfs.init();
-    const matches = await vfs.searchFiles(query);
+    await vfs.init(persistence);
+    const matches = await vfs.searchFiles(query, persistence);
     if (matches.length === 0) {
       return `WORKSPACE_SEARCH: No files matched query "${query}".`;
     }

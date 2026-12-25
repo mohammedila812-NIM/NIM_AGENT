@@ -4,7 +4,7 @@
  * Provides file & folder CRUD, search, append, tags, and JSON backup/restore.
  */
 
-import { isTabIncognito } from '../security/incognito';
+import { shouldSkipPersistence, type PersistenceContext } from '../security/incognito';
 
 export interface VFSFile {
   id: string;
@@ -109,10 +109,10 @@ function isIndexedDBAvailable(): boolean {
   }
 }
 
-async function canPersistToIndexedDB(): Promise<boolean> {
+async function canPersistToIndexedDB(persistence?: PersistenceContext): Promise<boolean> {
   if (!isIndexedDBAvailable()) return false;
   try {
-    if (await isTabIncognito()) return false;
+    if (await shouldSkipPersistence(persistence)) return false;
   } catch {
     // fallback safe
   }
@@ -154,17 +154,17 @@ export class VirtualFileSystem {
   private initialized = false;
 
   /** Initialize VFS and ensure default directory scaffolding */
-  public async init(): Promise<void> {
+  public async init(persistence?: PersistenceContext): Promise<void> {
     if (this.initialized) return;
 
     // Create standard root folders
     const defaultFolders = ['/notes', '/research', '/code', '/data', '/trash'];
     for (const folder of defaultFolders) {
-      await this.ensureFolder(folder);
+      await this.ensureFolder(folder, persistence);
     }
 
     // Check if welcome note exists, if not create it
-    const welcome = await this.readFile('/notes/welcome.md');
+    const welcome = await this.readFile('/notes/welcome.md', persistence);
     if (!welcome) {
       await this.writeFile(
         '/notes/welcome.md',
@@ -180,7 +180,7 @@ This is your autonomous in-browser desktop and persistent file system.
 
 *Created on ${new Date().toLocaleDateString()} by NIM Agent*
 `,
-        { createdBy: 'system', tags: ['getting-started', 'guide'] }
+        { createdBy: 'system', tags: ['getting-started', 'guide'], persistence }
       );
     }
 
@@ -188,18 +188,18 @@ This is your autonomous in-browser desktop and persistent file system.
   }
 
   /** Ensure a folder exists, recursively creating parents */
-  public async ensureFolder(path: string): Promise<VFSFolder> {
+  public async ensureFolder(path: string, persistence?: PersistenceContext): Promise<VFSFolder> {
     const norm = normalizePath(path);
     if (norm === '/') {
       return { id: 'root', path: '/', name: '/', parentDir: '', createdAt: 0, updatedAt: 0 };
     }
 
-    const existing = await this.getFolder(norm);
+    const existing = await this.getFolder(norm, persistence);
     if (existing) return existing;
 
     const parent = getParentPath(norm);
     if (parent !== '/') {
-      await this.ensureFolder(parent);
+      await this.ensureFolder(parent, persistence);
     }
 
     const folder: VFSFolder = {
@@ -211,7 +211,7 @@ This is your autonomous in-browser desktop and persistent file system.
       updatedAt: Date.now(),
     };
 
-    if (await canPersistToIndexedDB()) {
+    if (await canPersistToIndexedDB(persistence)) {
       try {
         const db = await getDB();
         await new Promise<void>((resolve, reject) => {
@@ -231,9 +231,9 @@ This is your autonomous in-browser desktop and persistent file system.
   }
 
   /** Get folder by exact path */
-  public async getFolder(path: string): Promise<VFSFolder | null> {
+  public async getFolder(path: string, persistence?: PersistenceContext): Promise<VFSFolder | null> {
     const norm = normalizePath(path);
-    if (await canPersistToIndexedDB()) {
+    if (await canPersistToIndexedDB(persistence)) {
       try {
         const db = await getDB();
         return await new Promise<VFSFolder | null>((resolve, reject) => {
@@ -258,6 +258,7 @@ This is your autonomous in-browser desktop and persistent file system.
       tags?: string[];
       metadata?: Record<string, unknown>;
       overwrite?: boolean;
+      persistence?: PersistenceContext;
     }
   ): Promise<VFSFile> {
     const norm = normalizePath(path);
@@ -265,9 +266,9 @@ This is your autonomous in-browser desktop and persistent file system.
       throw new Error('Cannot write a file at workspace root "/"');
     }
     const parentDir = getParentPath(norm);
-    await this.ensureFolder(parentDir);
+    await this.ensureFolder(parentDir, options?.persistence);
 
-    const existing = await this.readFile(norm);
+    const existing = await this.readFile(norm, options?.persistence);
     if (existing && options?.overwrite === false) {
       throw new Error(`File already exists at ${norm} and overwrite is false`);
     }
@@ -292,7 +293,7 @@ This is your autonomous in-browser desktop and persistent file system.
       metadata: options?.metadata ?? (existing ? existing.metadata : undefined),
     };
 
-    if (await canPersistToIndexedDB()) {
+    if (await canPersistToIndexedDB(options?.persistence)) {
       try {
         const db = await getDB();
         await new Promise<void>((resolve, reject) => {
@@ -321,20 +322,22 @@ This is your autonomous in-browser desktop and persistent file system.
     options?: {
       createdBy?: 'user' | 'agent' | 'system';
       separator?: string;
+      persistence?: PersistenceContext;
     }
   ): Promise<VFSFile> {
-    const existing = await this.readFile(path);
+    const existing = await this.readFile(path, options?.persistence);
     const separator = options?.separator ?? '\n\n';
     const newContent = existing ? existing.content + separator + textToAppend : textToAppend;
     return this.writeFile(path, newContent, {
       createdBy: options?.createdBy ?? (existing ? existing.createdBy : 'agent'),
+      persistence: options?.persistence,
     });
   }
 
   /** Read file content and metadata */
-  public async readFile(path: string): Promise<VFSFile | null> {
+  public async readFile(path: string, persistence?: PersistenceContext): Promise<VFSFile | null> {
     const norm = normalizePath(path);
-    if (await canPersistToIndexedDB()) {
+    if (await canPersistToIndexedDB(persistence)) {
       try {
         const db = await getDB();
         return await new Promise<VFSFile | null>((resolve, reject) => {
@@ -351,15 +354,15 @@ This is your autonomous in-browser desktop and persistent file system.
   }
 
   /** Delete a file or move it to /trash/ */
-  public async deleteFile(path: string, permanent = false): Promise<boolean> {
+  public async deleteFile(path: string, permanent = false, persistence?: PersistenceContext): Promise<boolean> {
     const norm = normalizePath(path);
-    const existing = await this.readFile(norm);
+    const existing = await this.readFile(norm, persistence);
     if (!existing) return false;
 
     if (!permanent && !norm.startsWith('/trash/')) {
       // Move to trash without clobbering an existing trashed file with the same basename (M-07)
       let trashPath = `/trash/${existing.name}`;
-      if (await this.readFile(trashPath)) {
+      if (await this.readFile(trashPath, persistence)) {
         const dotIdx = existing.name.lastIndexOf('.');
         const suffix = `_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         const uniqueName = dotIdx > 0
@@ -371,10 +374,11 @@ This is your autonomous in-browser desktop and persistent file system.
         createdBy: existing.createdBy,
         tags: existing.tags,
         metadata: { originalPath: norm, deletedAt: Date.now() },
+        persistence,
       });
     }
 
-    if (await canPersistToIndexedDB()) {
+    if (await canPersistToIndexedDB(persistence)) {
       try {
         const db = await getDB();
         await new Promise<void>((resolve, reject) => {
@@ -394,10 +398,10 @@ This is your autonomous in-browser desktop and persistent file system.
   }
 
   /** List all files optionally filtered by parent directory or tag */
-  public async listFiles(parentDir?: string, recursive = false): Promise<VFSFile[]> {
+  public async listFiles(parentDir?: string, recursive = false, persistence?: PersistenceContext): Promise<VFSFile[]> {
     let allFiles: VFSFile[] = [];
 
-    if (await canPersistToIndexedDB()) {
+    if (await canPersistToIndexedDB(persistence)) {
       try {
         const db = await getDB();
         allFiles = await new Promise<VFSFile[]>((resolve, reject) => {
@@ -428,10 +432,10 @@ This is your autonomous in-browser desktop and persistent file system.
   }
 
   /** List folders directly under parentDir */
-  public async listFolders(parentDir?: string): Promise<VFSFolder[]> {
+  public async listFolders(parentDir?: string, persistence?: PersistenceContext): Promise<VFSFolder[]> {
     let allFolders: VFSFolder[] = [];
 
-    if (await canPersistToIndexedDB()) {
+    if (await canPersistToIndexedDB(persistence)) {
       try {
         const db = await getDB();
         allFolders = await new Promise<VFSFolder[]>((resolve, reject) => {
@@ -452,9 +456,9 @@ This is your autonomous in-browser desktop and persistent file system.
   }
 
   /** Search across file names and content */
-  public async searchFiles(query: string): Promise<VFSFile[]> {
+  public async searchFiles(query: string, persistence?: PersistenceContext): Promise<VFSFile[]> {
     const q = query.toLowerCase();
-    const all = await this.listFiles('/', true);
+    const all = await this.listFiles('/', true, persistence);
     return all.filter(
       f =>
         f.name.toLowerCase().includes(q) ||

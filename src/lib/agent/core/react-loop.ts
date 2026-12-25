@@ -1040,6 +1040,7 @@ export class ReActLoopController {
             },
             autoSnapshotAfterAction: (id: number) => this.autoSnapshotAfterAction(id),
             actionApproved,
+            persistence: this.persistenceOpts(),
           };
 
           toolResultStr = await this.toolDispatcher.execute(validTool, ctx);

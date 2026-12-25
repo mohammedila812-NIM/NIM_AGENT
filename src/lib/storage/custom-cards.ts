@@ -3,7 +3,7 @@
  * Stored locally in chrome.storage.local; writes are blocked in Incognito windows.
  */
 
-import { isTabIncognito } from '../security/incognito';
+import { shouldSkipPersistence, type PersistenceContext } from '../security/incognito';
 
 export interface CustomPromptCard {
   id: string;
@@ -37,8 +37,9 @@ export async function listCustomCards(): Promise<CustomPromptCard[]> {
 
 export async function saveCustomCard(
   input: Omit<CustomPromptCard, 'id' | 'createdAt'>,
+  persistence?: PersistenceContext,
 ): Promise<{ saved: boolean; card?: CustomPromptCard; blockedReason?: string }> {
-  if (await isTabIncognito()) {
+  if (await shouldSkipPersistence(persistence)) {
     return { saved: false, blockedReason: 'Custom cards cannot be saved in Incognito mode.' };
   }
   const title = input.title.trim().slice(0, 60);
@@ -64,8 +65,11 @@ export async function saveCustomCard(
   return { saved: true, card };
 }
 
-export async function deleteCustomCard(id: string): Promise<CustomPromptCard[]> {
-  if (await isTabIncognito()) {
+export async function deleteCustomCard(
+  id: string,
+  persistence?: PersistenceContext,
+): Promise<CustomPromptCard[]> {
+  if (await shouldSkipPersistence(persistence)) {
     return listCustomCards();
   }
   const existing = await listCustomCards();

@@ -7,6 +7,7 @@ import {
   type WatchTarget,
   type WatchType,
 } from '../../storage/watch';
+import type { PersistenceContext } from '../../security/incognito';
 
 export interface CreateWatchOptions {
   name: string;
@@ -25,7 +26,10 @@ export interface CreateWatchOptions {
 /**
  * Execute create_watch tool.
  */
-export async function executeCreateWatch(options: CreateWatchOptions): Promise<string> {
+export async function executeCreateWatch(
+  options: CreateWatchOptions,
+  persistence?: PersistenceContext,
+): Promise<string> {
   const watchId = crypto.randomUUID();
 
   // Resolve the true interval in seconds:
@@ -64,7 +68,7 @@ export async function executeCreateWatch(options: CreateWatchOptions): Promise<s
     updatedAt: now,
   };
 
-  await saveWatch(newWatch);
+  await saveWatch(newWatch, persistence);
 
   const humanInterval = formatInterval(intervalSeconds);
   const condPart = newWatch.conditionPrompt ? ` | Condition: "${newWatch.conditionPrompt}"` : '';

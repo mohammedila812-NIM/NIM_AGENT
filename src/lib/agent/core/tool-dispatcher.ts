@@ -62,6 +62,7 @@ import { tabLockManager } from '../specialist/tab-lock';
 import { dispatchDevToolsOrSpecialistTool } from './devtools-dispatch';
 import { validateAction } from '../action-validator';
 import { classifyFieldString, maskSensitiveValue } from '../../security/sensitive-fields';
+import type { PersistenceContext } from '../../security/incognito';
 import { redactSensitiveText } from '../../security/redact';
 
 export interface ToolExecutionContext {
@@ -77,6 +78,7 @@ export interface ToolExecutionContext {
   setFailedDomAttempts: (count: number) => void;
   autoSnapshotAfterAction: (tabId: number) => Promise<string>;
   actionApproved?: boolean;
+  persistence?: PersistenceContext;
 }
 
 export const MAX_TOOL_RESULT_CHARS = 30_000;
@@ -194,7 +196,7 @@ export class ToolDispatcher {
           `search:${tool.query}`,
           ctx.config.providerConfig,
           ctx.config.model.id,
-          { costLimits: ctx.config.costLimits },
+          { costLimits: ctx.config.costLimits, ...ctx.persistence },
         );
         return result;
       }
@@ -533,7 +535,7 @@ export class ToolDispatcher {
           page.url,
           ctx.config.providerConfig,
           ctx.config.model.id,
-          { costLimits: ctx.config.costLimits },
+          { costLimits: ctx.config.costLimits, ...ctx.persistence },
         );
 
         return `${imagePrefix}${wrapUntrustedContent(output, page.url)}`;
@@ -1452,7 +1454,7 @@ Respond ONLY with valid JSON.`;
       }
 
       case 'recall_session_history': {
-        const recalled = await recallSessionHistory(ctx.taskId, tool.query, tool.last_n);
+        const recalled = await recallSessionHistory(ctx.taskId, tool.query, tool.last_n, ctx.persistence);
         return wrapUntrustedContent(recalled, 'session:recall');
       }
 
@@ -1516,7 +1518,7 @@ Respond ONLY with valid JSON.`;
           intervalSeconds: tool.intervalSeconds,
           intervalMinutes: tool.intervalMinutes,
           withSound: tool.withSound,
-        });
+        }, ctx.persistence);
       }
 
       case 'list_watches': {
@@ -1528,28 +1530,28 @@ Respond ONLY with valid JSON.`;
       }
 
       case 'workspace_create_file': {
-        return await executeWorkspaceCreateFile(tool.path, tool.content, tool.tags, tool.overwrite);
+        return await executeWorkspaceCreateFile(tool.path, tool.content, tool.tags, tool.overwrite, ctx.persistence);
       }
 
       case 'workspace_append_file': {
-        return await executeWorkspaceAppendFile(tool.path, tool.text);
+        return await executeWorkspaceAppendFile(tool.path, tool.text, ctx.persistence);
       }
 
       case 'workspace_read_file': {
-        const fileContent = await executeWorkspaceReadFile(tool.path);
+        const fileContent = await executeWorkspaceReadFile(tool.path, ctx.persistence);
         return wrapUntrustedContent(fileContent, tool.path);
       }
 
       case 'workspace_list_files': {
-        return await executeWorkspaceListFiles(tool.directory, tool.recursive);
+        return await executeWorkspaceListFiles(tool.directory, tool.recursive, ctx.persistence);
       }
 
       case 'workspace_delete_file': {
-        return await executeWorkspaceDeleteFile(tool.path, tool.permanent);
+        return await executeWorkspaceDeleteFile(tool.path, tool.permanent, ctx.persistence);
       }
 
       case 'workspace_search': {
-        const searchMatches = await executeWorkspaceSearch(tool.query);
+        const searchMatches = await executeWorkspaceSearch(tool.query, ctx.persistence);
         return wrapUntrustedContent(searchMatches, `workspace:search:${tool.query}`);
       }
 
@@ -1614,7 +1616,7 @@ Respond ONLY with valid JSON.`;
           pageUrl,
           ctx.config.providerConfig,
           ctx.config.model.id,
-          { costLimits: ctx.config.costLimits },
+          { costLimits: ctx.config.costLimits, ...ctx.persistence },
         );
         return wrapUntrustedContent(summary, pageUrl);
       }
@@ -1623,7 +1625,7 @@ Respond ONLY with valid JSON.`;
         const kgRes = await executeKnowledgeGraphQuery({
           keyword: tool.keyword,
           maxNodes: tool.maxNodes,
-        });
+        }, ctx.persistence);
         return wrapUntrustedContent(kgRes, 'knowledge_graph');
       }
 
@@ -1633,7 +1635,7 @@ Respond ONLY with valid JSON.`;
           type: tool.type,
           attributes: tool.attributes as Record<string, string> | undefined,
           sourceUrl: tool.sourceUrl,
-        });
+        }, ctx.persistence);
       }
 
       case 'knowledge_graph_relate': {
@@ -1643,7 +1645,7 @@ Respond ONLY with valid JSON.`;
           relation: tool.relation,
           toLabel: tool.toLabel,
           toType: tool.toType,
-        });
+        }, ctx.persistence);
       }
 
       case 'swarm_research': {
@@ -2308,7 +2310,7 @@ Key observation rules:
 
         if (tool.saveToWorkspace !== false) {
           try {
-            await executeWorkspaceCreateFile(filePath, cleanMarkdown, ['cloned', 'markdown', 'research'], false);
+            await executeWorkspaceCreateFile(filePath, cleanMarkdown, ['cloned', 'markdown', 'research'], false, ctx.persistence);
           } catch { /* ignore */ }
         }
 

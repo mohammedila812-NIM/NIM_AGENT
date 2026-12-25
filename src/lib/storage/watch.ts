@@ -7,7 +7,7 @@
  * and scheduled using fractional periodInMinutes in chrome.alarms.
  */
 
-import { isTabIncognito } from '../security/incognito';
+import { shouldSkipPersistence, type PersistenceContext } from '../security/incognito';
 import { redactSensitiveText } from '../security/redact';
 
 export type WatchType = 'element_text' | 'price' | 'dom_selector' | 'macro' | 'llm_condition';
@@ -112,8 +112,11 @@ export function alarmName(watchId: string): string {
   return `${ALARM_PREFIX}${watchId}`;
 }
 
-export async function saveWatch(watch: WatchTarget): Promise<void> {
-  if (await isTabIncognito()) {
+export async function saveWatch(
+  watch: WatchTarget,
+  persistence?: PersistenceContext,
+): Promise<void> {
+  if (await shouldSkipPersistence(persistence)) {
     throw new Error('Persistent watches cannot be created in Incognito mode.');
   }
   const key = storageKey(watch.watchId);
@@ -173,7 +176,10 @@ export async function deleteWatch(watchId: string): Promise<void> {
   }
 }
 
-export async function toggleWatchStatus(watchId: string): Promise<WatchTarget | null> {
+export async function toggleWatchStatus(
+  watchId: string,
+  persistence?: PersistenceContext,
+): Promise<WatchTarget | null> {
   const watch = await loadWatch(watchId);
   if (!watch) return null;
 
@@ -184,7 +190,7 @@ export async function toggleWatchStatus(watchId: string): Promise<WatchTarget | 
     updatedAt: Date.now(),
   };
 
-  await saveWatch(updated);
+  await saveWatch(updated, persistence);
   return updated;
 }
 

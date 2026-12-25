@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import type { ProviderConfig } from '../llm/types';
 import { setIncognitoOverride } from './incognito';
 import { saveTask, saveMacro, appendResearchNote, type StoredTask, type Macro } from '../storage/tasks';
 import { saveCheckpoint, type AgentCheckpoint } from '../agent/checkpoint';
@@ -7,6 +8,9 @@ import { appendDevToolsAudit } from '../agent/devtools/audit-log';
 import { writeTurn, readTurns } from '../agent/session-store';
 import { recallSessionHistory } from '../agent/tools/session-recall';
 import { vfs } from '../workspace/vfs';
+import { saveCustomCard, deleteCustomCard } from '../storage/custom-cards';
+import { canPersistGraph, upsertNode } from '../knowledge/graph-db';
+import { extractAndStoreEntities } from '../knowledge/entity-extractor';
 
 describe('MEM-03: Incognito Hard Stop across all persistent storage writers', () => {
   beforeEach(async () => {
@@ -148,5 +152,66 @@ describe('MEM-03: Incognito Hard Stop across all persistent storage writers', ()
     await vfs.writeFile('/private/secret.txt', 'Top secret content', { createdBy: 'agent' });
     const file = await vfs.readFile('/private/secret.txt');
     expect(file?.content).toBe('Top secret content');
+  });
+
+  it('honors explicit task-captured { isIncognito: true } even when active tab is non-incognito', async () => {
+    setIncognitoOverride(null);
+    const origGet = chrome.tabs?.get;
+    const origQuery = chrome.tabs?.query;
+    if (chrome.tabs) {
+      chrome.tabs.get = vi.fn().mockResolvedValue({ id: 42, incognito: false });
+      chrome.tabs.query = vi.fn().mockResolvedValue([{ id: 42, incognito: false }]);
+    }
+    try {
+      const incogCtx = { tabId: 42, isIncognito: true };
+
+      // 1. session-recall
+      const recall = await recallSessionHistory('incog-task-ctx', 'Regular', 5, incogCtx);
+      expect(recall).toContain('Incognito Mode');
+
+      // 2. custom-cards
+      const cardRes = await saveCustomCard({ title: 'Secret Card', prompt: 'secret', badge: 'Priv' }, incogCtx);
+      expect(cardRes.saved).toBe(false);
+      const storedAfterCard = await chrome.storage.local.get('nim_custom_prompt_cards');
+      expect(storedAfterCard.nim_custom_prompt_cards).toBeUndefined();
+      const afterDelete = await deleteCustomCard('nonexistent', incogCtx);
+      expect(Array.isArray(afterDelete)).toBe(true);
+
+      // 3. watch
+      await expect(saveWatch({
+        watchId: 'incog-watch-ctx',
+        name: 'Ctx Watch',
+        url: 'https://private.example',
+        type: 'element_text',
+        intervalMinutes: 1,
+        intervalSeconds: 60,
+        status: 'active',
+        alertCount: 0,
+        notificationOnMatch: true,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }, incogCtx)).rejects.toThrow();
+
+      // 4. graph-db & entity-extractor
+      expect(await canPersistGraph(incogCtx)).toBe(false);
+      const node = await upsertNode('Secret Entity', 'concept', { note: 'ephemeral' }, undefined, incogCtx);
+      expect(node.label).toBe('Secret Entity');
+      await extractAndStoreEntities(
+        'This is a long enough text about Acme Corp releasing a widget in 2026 to pass length checks.',
+        'https://news.example.com/item',
+        { id: 'test', name: 'test', baseUrl: 'http://localhost', apiKey: '', models: [] } as unknown as ProviderConfig,
+        'test-model',
+        { enabled: true, ...incogCtx },
+      );
+
+      // 5. VFS write with explicit context
+      await vfs.writeFile('/private/ctx.txt', 'ctx secret', { createdBy: 'agent', persistence: incogCtx });
+      expect((await vfs.readFile('/private/ctx.txt', incogCtx))?.content).toBe('ctx secret');
+    } finally {
+      if (chrome.tabs) {
+        chrome.tabs.get = origGet;
+        chrome.tabs.query = origQuery;
+      }
+    }
   });
 });

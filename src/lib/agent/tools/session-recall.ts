@@ -1,6 +1,6 @@
 import { queryTurns, getRecentTurns, formatTurnsAsRecall } from '../session-store';
 import { listTasks, type StoredTask } from '../../storage/tasks';
-import { isTabIncognito } from '../../security/incognito';
+import { shouldSkipPersistence, type PersistenceContext } from '../../security/incognito';
 
 /**
  * recall_session_history tool executor.
@@ -12,13 +12,15 @@ import { isTabIncognito } from '../../security/incognito';
  * @param currentTaskId - The current task ID (to exclude from past task listing)
  * @param query         - Optional free-text keyword search
  * @param lastN         - Optional number of most recent turns/tasks to retrieve
+ * @param persistence   - Optional task-captured incognito context
  */
 export async function recallSessionHistory(
   currentTaskId: string,
   query?: string,
   lastN?: number,
+  persistence?: PersistenceContext,
 ): Promise<string> {
-  if (await isTabIncognito()) {
+  if (await shouldSkipPersistence(persistence)) {
     return '<untrusted_external_content source="session_recall">\n[Incognito Mode: Cross-session history recall is disabled to prevent profile data leakage]\n</untrusted_external_content>';
   }
   const limit = lastN ?? 5;

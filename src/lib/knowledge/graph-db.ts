@@ -23,13 +23,13 @@ const MAX_NODES = 10_000;
 const inMemoryNodes = new Map<string, GraphNode>();
 const inMemoryEdges = new Map<string, GraphEdge>();
 
-import { isTabIncognito } from '../security/incognito';
+import { shouldSkipPersistence, type PersistenceContext } from '../security/incognito';
 import { redactSensitiveText } from '../security/redact';
 
-export async function canPersistGraph(): Promise<boolean> {
+export async function canPersistGraph(persistence?: PersistenceContext): Promise<boolean> {
   if (!isIndexedDBAvailable()) return false;
   try {
-    if (await isTabIncognito()) return false;
+    if (await shouldSkipPersistence(persistence)) return false;
   } catch {
     // safe fallback
   }
@@ -87,8 +87,8 @@ export interface GraphQueryResult {
 
 // ─── DB Initialization ────────────────────────────────────────────────────────
 
-async function openDB(): Promise<IDBDatabase> {
-  if (!(await canPersistGraph())) {
+async function openDB(persistence?: PersistenceContext): Promise<IDBDatabase> {
+  if (!(await canPersistGraph(persistence))) {
     return Promise.reject(new Error('IndexedDB not available'));
   }
   return new Promise((resolve, reject) => {
@@ -143,6 +143,7 @@ export async function upsertNode(
   type: NodeType,
   attributes: Record<string, string> = {},
   sourceUrl?: string,
+  persistence?: PersistenceContext,
 ): Promise<GraphNode> {
   const cleanLabel = redactSensitiveText(label);
   const cleanAttributes: Record<string, string> = {};
@@ -152,7 +153,7 @@ export async function upsertNode(
   const id = makeNodeId(cleanLabel, type);
   const now = Date.now();
 
-  if (!(await canPersistGraph())) {
+  if (!(await canPersistGraph(persistence))) {
     if (inMemoryNodes.size >= MAX_NODES && !inMemoryNodes.has(id)) {
       const oldestKey = inMemoryNodes.keys().next().value;
       if (oldestKey) inMemoryNodes.delete(oldestKey);
@@ -180,7 +181,7 @@ export async function upsertNode(
     return node;
   }
 
-  const db = await openDB();
+  const db = await openDB(persistence);
   return new Promise((resolve, reject) => {
     const tx = db.transaction('nodes', 'readwrite');
     const store = tx.objectStore('nodes');
@@ -223,11 +224,12 @@ export async function upsertEdge(
   fromId: string,
   relation: string,
   toId: string,
+  persistence?: PersistenceContext,
 ): Promise<GraphEdge> {
   const id = makeEdgeId(fromId, relation, toId);
   const now = Date.now();
 
-  if (!(await canPersistGraph())) {
+  if (!(await canPersistGraph(persistence))) {
     const existing = inMemoryEdges.get(id);
     const edge: GraphEdge = existing
       ? { ...existing, weight: existing.weight + 1, updatedAt: now }
@@ -236,7 +238,7 @@ export async function upsertEdge(
     return edge;
   }
 
-  const db = await openDB();
+  const db = await openDB(persistence);
   return new Promise((resolve, reject) => {
     const tx = db.transaction('edges', 'readwrite');
     const store = tx.objectStore('edges');
@@ -257,11 +259,14 @@ export async function upsertEdge(
 }
 
 /** Retrieve a single node by id. */
-export async function getNode(id: string): Promise<GraphNode | null> {
-  if (!(await canPersistGraph())) {
+export async function getNode(
+  id: string,
+  persistence?: PersistenceContext,
+): Promise<GraphNode | null> {
+  if (!(await canPersistGraph(persistence))) {
     return inMemoryNodes.get(id) ?? null;
   }
-  const db = await openDB();
+  const db = await openDB(persistence);
   return new Promise((resolve, reject) => {
     const tx = db.transaction('nodes', 'readonly');
     const req = tx.objectStore('nodes').get(id);
@@ -271,11 +276,14 @@ export async function getNode(id: string): Promise<GraphNode | null> {
 }
 
 /** Get all edges where fromId or toId matches the given node id. */
-export async function getEdgesForNode(nodeId: string): Promise<GraphEdge[]> {
-  if (!(await canPersistGraph())) {
+export async function getEdgesForNode(
+  nodeId: string,
+  persistence?: PersistenceContext,
+): Promise<GraphEdge[]> {
+  if (!(await canPersistGraph(persistence))) {
     return [...inMemoryEdges.values()].filter((e) => e.fromId === nodeId || e.toId === nodeId);
   }
-  const db = await openDB();
+  const db = await openDB(persistence);
 
   const [fromEdges, toEdges] = await Promise.all([
     new Promise<GraphEdge[]>((resolve, reject) => {
@@ -355,7 +363,11 @@ function scoreNodeForQuery(node: GraphNode, lowerQuery: string, tokens: string[]
  * Full-text search across all nodes using tokenized scoring and basic synonyms.
  * Scans all nodes before ranking so newest/highest-relevance matches are not cut off early.
  */
-export async function searchNodes(keyword: string, limit = 20): Promise<GraphNode[]> {
+export async function searchNodes(
+  keyword: string,
+  limit = 20,
+  persistence?: PersistenceContext,
+): Promise<GraphNode[]> {
   const lower = keyword.trim().toLowerCase();
   if (!lower) return [];
   const tokens = expandSearchTokens(lower);
@@ -368,11 +380,11 @@ export async function searchNodes(keyword: string, limit = 20): Promise<GraphNod
       .slice(0, limit)
       .map((entry) => entry.node);
 
-  if (!(await canPersistGraph())) {
+  if (!(await canPersistGraph(persistence))) {
     return rank([...inMemoryNodes.values()]);
   }
 
-  const db = await openDB();
+  const db = await openDB(persistence);
   return new Promise((resolve, reject) => {
     const tx = db.transaction('nodes', 'readonly');
     const store = tx.objectStore('nodes');
@@ -398,8 +410,12 @@ export async function searchNodes(keyword: string, limit = 20): Promise<GraphNod
  * High-level query: find nodes matching keyword + their immediate 1-hop neighbors.
  * Returns a `GraphQueryResult` with both data and a human-readable summary.
  */
-export async function queryGraph(keyword: string, maxNodes = 10): Promise<GraphQueryResult> {
-  const nodes = await searchNodes(keyword, maxNodes);
+export async function queryGraph(
+  keyword: string,
+  maxNodes = 10,
+  persistence?: PersistenceContext,
+): Promise<GraphQueryResult> {
+  const nodes = await searchNodes(keyword, maxNodes, persistence);
 
   if (nodes.length === 0) {
     return {
@@ -410,7 +426,7 @@ export async function queryGraph(keyword: string, maxNodes = 10): Promise<GraphQ
   }
 
   // Gather edges for all matched nodes
-  const allEdgeArrays = await Promise.all(nodes.map(n => getEdgesForNode(n.id)));
+  const allEdgeArrays = await Promise.all(nodes.map(n => getEdgesForNode(n.id, persistence)));
   const edgeMap = new Map<string, GraphEdge>();
   for (const arr of allEdgeArrays) {
     for (const e of arr) edgeMap.set(e.id, e);
@@ -425,7 +441,7 @@ export async function queryGraph(keyword: string, maxNodes = 10): Promise<GraphQ
     if (!nodeMap.has(e.fromId)) missingIds.add(e.fromId);
   }
   if (missingIds.size > 0) {
-    const neighbors = await Promise.all([...missingIds].slice(0, 20).map((id) => getNode(id)));
+    const neighbors = await Promise.all([...missingIds].slice(0, 20).map((id) => getNode(id, persistence)));
     for (const nb of neighbors) {
       if (nb) nodeMap.set(nb.id, nb);
     }
@@ -460,11 +476,13 @@ export async function queryGraph(keyword: string, maxNodes = 10): Promise<GraphQ
 
 // ─── Storage Stats ────────────────────────────────────────────────────────────
 
-export async function getGraphStats(): Promise<{ nodeCount: number; edgeCount: number }> {
-  if (!(await canPersistGraph())) {
+export async function getGraphStats(
+  persistence?: PersistenceContext,
+): Promise<{ nodeCount: number; edgeCount: number }> {
+  if (!(await canPersistGraph(persistence))) {
     return { nodeCount: inMemoryNodes.size, edgeCount: inMemoryEdges.size };
   }
-  const db = await openDB();
+  const db = await openDB(persistence);
   const [nodeCount, edgeCount] = await Promise.all([
     new Promise<number>((resolve, reject) => {
       const req = db.transaction('nodes', 'readonly').objectStore('nodes').count();
@@ -481,11 +499,11 @@ export async function getGraphStats(): Promise<{ nodeCount: number; edgeCount: n
 }
 
 /** Wipe the entire graph (used in tests or user-initiated reset). */
-export async function clearGraph(): Promise<void> {
+export async function clearGraph(persistence?: PersistenceContext): Promise<void> {
   inMemoryNodes.clear();
   inMemoryEdges.clear();
-  if (!(await canPersistGraph())) return;
-  const db = await openDB();
+  if (!(await canPersistGraph(persistence))) return;
+  const db = await openDB(persistence);
   await Promise.all([
     new Promise<void>((resolve, reject) => {
       const req = db.transaction('nodes', 'readwrite').objectStore('nodes').clear();

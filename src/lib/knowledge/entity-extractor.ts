@@ -19,7 +19,7 @@ import { upsertNode, upsertEdge, type NodeType } from './graph-db';
 import { checkBudget, recordUsage, type CostLimits } from '../agent/cost-guard';
 import { hostMatchesAny } from '../agent/sentinel/host-matcher';
 import { wrapUntrustedContent } from '../agent/prompts';
-import { isTabIncognito } from '../security/incognito';
+import { shouldSkipPersistence, type PersistenceContext } from '../security/incognito';
 
 export const SENSITIVE_EXTRACTION_DOMAINS = [
   // Webmail
@@ -45,7 +45,7 @@ export const SENSITIVE_EXTRACTION_DOMAINS = [
   'telegram.org',
 ] as const;
 
-export interface EntityExtractionOptions {
+export interface EntityExtractionOptions extends PersistenceContext {
   enabled?: boolean;
   costLimits?: CostLimits;
   costPerMillion?: number;
@@ -131,7 +131,7 @@ export async function extractAndStoreEntities(
   if (!isEnabled) return;
 
   // MEM-03: Incognito hard stop — zero background persistence in incognito
-  if (await isTabIncognito()) return;
+  if (await shouldSkipPersistence(options)) return;
 
   // Sensitive domain protection (webmail, banking, private messaging)
   try {
@@ -236,6 +236,7 @@ export async function extractAndStoreEntities(
           extractedAt: String(Date.now()),
         },
         sourceUrl,
+        options,
       );
       nodeIds.set(entity.label, node.id);
     } catch {
@@ -249,7 +250,7 @@ export async function extractAndStoreEntities(
     const toId = nodeIds.get(rel.to);
     if (!fromId || !toId || !rel.relation) continue;
     try {
-      await upsertEdge(fromId, rel.relation, toId);
+      await upsertEdge(fromId, rel.relation, toId, options);
     } catch {
       // Non-fatal
     }
