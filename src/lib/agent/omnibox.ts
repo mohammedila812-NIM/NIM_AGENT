@@ -173,6 +173,7 @@ export function setupOmnibox(): void {
 
       const payload = {
         type: 'CONTEXT_MENU_TASK' as const,
+        id: crypto.randomUUID(),
         instruction: parsed.instruction,
         pageUrl: activeTab?.url || '',
         tabId,

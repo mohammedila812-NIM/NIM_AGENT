@@ -13,12 +13,75 @@ export interface ExportDataResult {
   error?: string;
 }
 
+const MAX_EXPORT_BYTES = Math.floor(1.5 * 1024 * 1024); // 1.5 MB pre-encoded cap for Chromium data: URLs
+const RESERVED_WINDOWS_NAMES = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
+
+function neutralizeCsvFormulas(csv: string): string {
+  // Quote-aware CSV cell scanner: prefixes cells starting with = + - @ \t \r with '
+  let out = '';
+  let i = 0;
+  let atCellStart = true;
+  let inQuotes = false;
+  while (i < csv.length) {
+    const ch = csv[i];
+    if (inQuotes) {
+      out += ch;
+      if (ch === '"') {
+        if (csv[i + 1] === '"') {
+          out += '"';
+          i += 2;
+          continue;
+        }
+        inQuotes = false;
+      }
+      i++;
+      continue;
+    }
+    if (atCellStart) {
+      if (ch === '"') {
+        out += '"';
+        inQuotes = true;
+        const next = csv[i + 1];
+        if (next && /^[=+\-@\t\r]/.test(next)) {
+          out += "'";
+        }
+        atCellStart = false;
+        i++;
+        continue;
+      }
+      if (/^[=+\-@\t\r]/.test(ch)) {
+        out += `'${ch}`;
+        atCellStart = false;
+        i++;
+        continue;
+      }
+      atCellStart = false;
+    }
+    if (ch === ',' || ch === '\n' || ch === '\r') {
+      out += ch;
+      atCellStart = true;
+      i++;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
 /**
- * Sanitize filename to prevent directory traversal or invalid filesystem characters.
+ * Sanitize filename to prevent directory traversal, control chars, or invalid filesystem names.
  */
 export function sanitizeFilename(raw: string, format: string): string {
-  let clean = raw.trim().replace(/[/\\?%*:|"<>]/g, '_');
-  if (!clean) clean = `export_${Date.now()}`;
+  let clean = raw
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x1f\x7f]/g, '')
+    .trim()
+    .replace(/[/\\?%*:|"<>]/g, '_')
+    .replace(/^[.\s]+|[.\s]+$/g, '');
+  if (!clean || clean === '.' || clean === '..' || RESERVED_WINDOWS_NAMES.test(clean)) {
+    clean = `export_${Date.now()}`;
+  }
   const ext = `.${format}`;
   if (!clean.toLowerCase().endsWith(ext)) {
     clean += ext;
@@ -27,7 +90,8 @@ export function sanitizeFilename(raw: string, format: string): string {
 }
 
 /**
- * Convert string content to base64 Data URL for native browser download.
+ * Convert string content to UTF-8 Data URL for native browser download.
+ * Neutralizes spreadsheet formulas when format === 'csv' (M-06).
  */
 export function createDataUrl(content: string, format: string): string {
   const mimeTypes: Record<string, string> = {
@@ -37,8 +101,8 @@ export function createDataUrl(content: string, format: string): string {
     txt: 'text/plain;charset=utf-8',
   };
   const mime = mimeTypes[format] || 'text/plain;charset=utf-8';
-  // Use UTF-8 encoded Data URI
-  return `data:${mime},${encodeURIComponent(content)}`;
+  const payload = format === 'csv' ? neutralizeCsvFormulas(content) : content;
+  return `data:${mime},${encodeURIComponent(payload)}`;
 }
 
 /**
@@ -47,8 +111,16 @@ export function createDataUrl(content: string, format: string): string {
 export async function exportDataToFile(options: ExportDataOptions): Promise<ExportDataResult> {
   const { format, filename: rawFilename, content = '' } = options;
   const filename = sanitizeFilename(rawFilename, format);
-  const dataUrl = createDataUrl(content, format);
   const bytes = new TextEncoder().encode(content).length;
+  if (bytes > MAX_EXPORT_BYTES) {
+    return {
+      success: false,
+      filename,
+      bytes,
+      error: `Export exceeds maximum size limit (${(MAX_EXPORT_BYTES / (1024 * 1024)).toFixed(1)} MB).`,
+    };
+  }
+  const dataUrl = createDataUrl(content, format);
 
   if (typeof chrome !== 'undefined' && chrome.downloads && typeof chrome.downloads.download === 'function') {
     try {

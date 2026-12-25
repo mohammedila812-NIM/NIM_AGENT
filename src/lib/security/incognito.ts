@@ -10,6 +10,21 @@ export function setIncognitoOverride(isIncognito: boolean | null): void {
   incognitoOverride = isIncognito;
 }
 
+export interface PersistenceContext {
+  tabId?: number;
+  isIncognito?: boolean;
+}
+
+/**
+ * Resolves whether persistent disk/session writes must be skipped for an operation.
+ * Prefers an explicit task-captured flag over querying the currently active tab.
+ */
+export async function shouldSkipPersistence(opts?: PersistenceContext): Promise<boolean> {
+  if (incognitoOverride !== null) return incognitoOverride;
+  if (typeof opts?.isIncognito === 'boolean') return opts.isIncognito;
+  return isTabIncognito(opts?.tabId);
+}
+
 /**
  * Checks whether the specified tabId (or active tab) is an incognito tab.
  * Returns true if incognito, false if normal, or false if tabs API unavailable.

@@ -34,4 +34,24 @@ describe('Action Validator', () => {
     expect(res.riskLevel).toBe('safe');
     expect(res.isConsistent).toBe(true);
   });
+
+  it('warns on fill_form submitAfter and non-search type_text submitWithEnter (H-02)', async () => {
+    const fillRes = await validateAction('fill_form', '', ['shop.com'], 't5', { submitAfter: true });
+    expect(fillRes.riskLevel).toBe('warn');
+
+    const enterRes = await validateAction('type_text', 'message_body', ['mail.com'], 't6', { submitWithEnter: true });
+    expect(enterRes.riskLevel).toBe('warn');
+
+    // Benign search box Enter stays frictionless when no sensitive fields are active
+    const searchRes = await validateAction('type_text', 'search_input', ['docs.example.com'], 't7', { submitWithEnter: true });
+    expect(searchRes.riskLevel).toBe('safe');
+  });
+
+  it('warns on out-of-scope mutating actions (type_text / fill_form / press_key) using currentUrl (H-03)', async () => {
+    const res = await validateAction('type_text', 'note_field', ['trusted.com'], 't8', {
+      currentUrl: 'https://bank.evil.example/transfer',
+    });
+    expect(res.riskLevel).toBe('warn');
+    expect(res.isConsistent).toBe(false);
+  });
 });

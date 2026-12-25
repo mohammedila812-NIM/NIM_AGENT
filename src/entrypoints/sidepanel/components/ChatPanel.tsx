@@ -10,7 +10,17 @@ import {
 } from 'lucide-react';
 import { MarkdownMessage } from './MarkdownMessage';
 import { inferVisionSupport, formatEstimatedCost } from '../../../lib/llm/model-registry';
-import { VoiceDictation, AudioBriefing, AI_TTS_PRESETS, ContinuousVoiceListener, transcribeAudio, type VoiceActivityState } from '../../../lib/voice/speech';
+import {
+  VoiceDictation,
+  AudioBriefing,
+  MESM_TTS_VOICES,
+  DEFAULT_MESM_VOICE_ID,
+  normalizeMesmVoiceId,
+  getMesmVoiceSpec,
+  ContinuousVoiceListener,
+  transcribeAudio,
+  type VoiceActivityState,
+} from '../../../lib/voice/speech';
 import { cancelSpecialist, rollbackSpecialistEdits } from '../../../lib/agent/specialist/tools';
 import { isTabIncognito } from '../../../lib/security/incognito';
 import { hasSensitiveUserValues, redactObject, redactSensitiveText } from '../../../lib/security/redact';
@@ -44,6 +54,7 @@ interface ChatPanelProps {
   agentSteps: AgentStep[];
   taskStatus: string;
   hitlDetail: string | null;
+  hitlRequiresDoubleConfirm?: boolean;
   onHITLResponse: (approved: boolean, doubleConfirmed?: boolean) => void;
   costState: { taskTokens: number; todayTokens: number; todayCostUsd: number };
   autoSpeakRequest?: { msgId: string; text: string } | null;
@@ -356,8 +367,15 @@ const SpecialistLiveMonitor: React.FC<{ activeTaskId: string | null }> = ({ acti
 
   useEffect(() => {
     void refreshJobs();
-    const interval = setInterval(refreshJobs, 1500);
-    return () => clearInterval(interval);
+    const onStorageChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'session' && changes.specialist_jobs) {
+        void refreshJobs();
+      }
+    };
+    chrome.storage?.onChanged?.addListener(onStorageChange);
+    return () => {
+      chrome.storage?.onChanged?.removeListener(onStorageChange);
+    };
   }, [activeTaskId]);
 
   const handleCancel = async (jobId: string) => {
@@ -490,6 +508,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   agentSteps,
   taskStatus,
   hitlDetail,
+  hitlRequiresDoubleConfirm = false,
   onHITLResponse,
   costState,
   autoSpeakRequest,
@@ -507,8 +526,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [autoSendVoice, setAutoSendVoice] = useState(true);
   const [voiceLang, setVoiceLang] = useState<string>('auto');
   const [voiceSilenceMs, setVoiceSilenceMs] = useState<number>(1200);
-  const [ttsVoiceName, setTtsVoiceName] = useState<string>('auto');
-  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [ttsVoiceName, setTtsVoiceName] = useState<string>(DEFAULT_MESM_VOICE_ID);
   const [voiceLevel, setVoiceLevel] = useState(0);
   const [micStatus, setMicStatus] = useState<string | null>(null);
   const [interimText, setInterimText] = useState<string>('');
@@ -525,6 +543,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [mentionTabs, setMentionTabs] = useState<TabCandidate[]>([]);
   const [mentionFiles, setMentionFiles] = useState<VFSFile[]>([]);
   const [isExpandingMentions, setIsExpandingMentions] = useState(false);
+  const sendingRef = useRef(false);
 
   const isListening = voiceState === 'listening' || voiceState === 'speaking';
   const isTranscribing = voiceState === 'processing';
@@ -556,28 +575,25 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           setVoiceSilenceMs(res.voiceSilenceMs);
         }
         if (typeof res.ttsVoiceName === 'string' && res.ttsVoiceName) {
-          setTtsVoiceName(res.ttsVoiceName);
-          try { window.localStorage?.setItem('nim_tts_voice_name', res.ttsVoiceName); } catch { /* ignore */ }
+          const normalized = normalizeMesmVoiceId(res.ttsVoiceName);
+          setTtsVoiceName(normalized);
+          try { window.localStorage?.setItem('nim_tts_voice_name', normalized); } catch { /* ignore */ }
         }
       }).catch(() => {});
     }
     void listCustomCards().then(setCustomCards).catch(() => {});
   }, []);
 
-  // Warm up and rank free browser neural/natural voices (re-rank when browser loads voices async)
+  // Warm up the selected bundled mesm-tts voice (Heart v2g+/v3/v4) silently on mount
   useEffect(() => {
-    AudioBriefing.preloadVoices();
-    const refreshVoices = () => {
-      setAvailableVoices(AudioBriefing.listRankedVoices(voiceLang === 'auto' ? 'en-US' : voiceLang).slice(0, 12));
-    };
-    refreshVoices();
-    if (AudioBriefing.isSupported() && typeof window.speechSynthesis.addEventListener === 'function') {
-      window.speechSynthesis.addEventListener('voiceschanged', refreshVoices);
-      return () => {
-        window.speechSynthesis.removeEventListener('voiceschanged', refreshVoices);
-      };
-    }
-  }, [voiceLang]);
+    if (typeof window === 'undefined') return;
+    const saved = (() => {
+      try { return window.localStorage?.getItem('nim_tts_voice_name'); } catch { return null; }
+    })();
+    void import('../../../lib/voice/paradee-tts').then(({ ParadeeTTS }) => {
+      ParadeeTTS.preload(saved || DEFAULT_MESM_VOICE_ID);
+    });
+  }, []);
 
   const refreshMentionCandidates = async () => {
     try {
@@ -799,7 +815,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         const clean = text.trim();
         if (!clean) return;
 
-        if (cur.autoSendVoice && !cur.activeTaskId && !cur.isRunning) {
+        if (cur.autoSendVoice && !cur.activeTaskId && !cur.isRunning && !sendingRef.current) {
+          sendingRef.current = true;
           const combined = cur.input.trim() ? `${cur.input.trim()} ${clean}` : clean;
           setInput('');
           if (hasSensitiveUserValues(combined) && !cur.hasSeenSensitiveNotice) {
@@ -811,7 +828,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           }
           const supportsVis = inferVisionSupport(cur.activeModel);
           dictatedInputRef.current = false;
-          cur.onStartTask(combined, supportsVis ? cur.visionOptIn : false, undefined, true);
+          try {
+            cur.onStartTask(combined, supportsVis ? cur.visionOptIn : false, undefined, true);
+          } finally {
+            setTimeout(() => { sendingRef.current = false; }, 0);
+          }
         } else {
           dictatedInputRef.current = true;
           setInput((prev) => (prev ? `${prev} ${clean}` : clean));
@@ -881,12 +902,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim() || activeTaskId || isExpandingMentions) return;
+    if (!input.trim() || activeTaskId || isExpandingMentions || sendingRef.current) return;
+    sendingRef.current = true;
     const rawMsg = input.trim();
 
     const slashResolved = resolveSlashInput(rawMsg);
     if (slashResolved.isClear) {
       setInput('');
+      sendingRef.current = false;
       onClearChat?.();
       return;
     }
@@ -912,7 +935,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     dictatedInputRef.current = false;
     setShowMentionPicker(false);
     setInput('');
-    onStartTask(userMsg, modelSupportsVision ? visionOptIn : false, undefined, fromVoice);
+    try {
+      onStartTask(userMsg, modelSupportsVision ? visionOptIn : false, undefined, fromVoice);
+    } finally {
+      setTimeout(() => { sendingRef.current = false; }, 0);
+    }
   };
 
   return (
@@ -944,8 +971,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </button>
         </div>
 
-        <div className="px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.06] nim-tabular text-slate-300">
-          <span>{formatEstimatedCost(costState.todayCostUsd)}</span>
+        <div
+          className="px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.06] nim-tabular text-slate-300"
+          title={`Estimated spend today (${costState.todayTokens.toLocaleString()} tokens today; ${costState.taskTokens.toLocaleString()} in current task)`}
+        >
+          <span>Today {formatEstimatedCost(costState.todayCostUsd)}</span>
         </div>
       </div>
 
@@ -968,7 +998,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               <p className="mt-1.5 text-slate-200 whitespace-pre-wrap font-mono text-[11px] bg-black/45 p-2.5 rounded-xl border border-amber-400/25">
                 {hitlDetail}
               </p>
-              {(hitlDetail.includes('WARNING: This value was NOT provided') || hitlDetail.includes('NOT provided by you')) && (
+              {hitlRequiresDoubleConfirm && (
                 <label className="flex items-center gap-2 mt-2 p-2.5 bg-red-950/70 border border-red-400/50 rounded-xl text-red-100 cursor-pointer nim-pressable">
                   <input
                     type="checkbox"
@@ -989,7 +1019,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               <X className="w-3.5 h-3.5" /> Decline
             </button>
             <button
-              disabled={(hitlDetail.includes('WARNING: This value was NOT provided') || hitlDetail.includes('NOT provided by you')) && !doubleConfirmed}
+              disabled={hitlRequiresDoubleConfirm && !doubleConfirmed}
               onClick={() => onHITLResponse(true, doubleConfirmed)}
               className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-slate-950 font-semibold rounded-full flex items-center gap-1 nim-pressable shadow-md shadow-amber-900/40"
             >
@@ -1512,19 +1542,16 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     }
                   }}
                   className="flex-1 min-w-0 w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[10px] text-slate-200 focus:outline-none truncate"
-                  title="Auto uses free Groq Orpheus AI voice (or OpenAI) when a key is saved, otherwise best natural browser voice"
+                  title="On-device mesm-tts neural voices (offline, unlimited, zero API keys)"
                 >
-                  <option value="auto">Auto (AI Neural → Natural)</option>
-                  <optgroup label="AI Neural Voices (Groq Free / OpenAI)">
-                    {AI_TTS_PRESETS.map((p) => (
-                      <option key={p.id} value={p.id}>{p.label}</option>
+                  <optgroup label="Heart v3 Generation (Bundled Offline)">
+                    {MESM_TTS_VOICES.filter((v) => v.bundled).map((v) => (
+                      <option key={v.id} value={v.id}>{v.label}</option>
                     ))}
                   </optgroup>
-                  <optgroup label="Browser Voices (Offline / Free)">
-                    {availableVoices.map((v) => (
-                      <option key={v.name} value={v.name}>
-                        {v.name.replace(/^Microsoft\s+/i, '').replace(/\s+Online\s+\(Natural\)/i, ' ★')}
-                      </option>
+                  <optgroup label="Phonon Voices (Download Once · Cached Offline)">
+                    {MESM_TTS_VOICES.filter((v) => !v.bundled).map((v) => (
+                      <option key={v.id} value={v.id}>{v.label}</option>
                     ))}
                   </optgroup>
                 </select>
@@ -1536,20 +1563,25 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       AudioBriefing.stop();
                       setSpeakingMsgId(null);
                     } else {
+                      const activeSpec = getMesmVoiceSpec(ttsVoiceName);
                       setSpeakingMsgId(previewId);
                       void AudioBriefing.speakSmart(
-                        'Hi! I am ready. When you speak a command, I will keep my reply short and natural.',
+                        `Hi! This is ${activeSpec.shortName}, running locally inside your browser. When you speak a command, I will keep my reply short and natural.`,
                         {
                           lang: voiceLang === 'auto' ? 'en-US' : voiceLang,
                           voiceName: ttsVoiceName,
                           rate: 1.0,
+                          onStatus: (msg) => setMicStatus(msg),
                           onEnd: () => setSpeakingMsgId((p) => (p === previewId ? null : p)),
-                          onError: () => setSpeakingMsgId((p) => (p === previewId ? null : p)),
+                          onError: (err) => {
+                            setMicStatus(`mesm-tts error: ${err}`);
+                            setSpeakingMsgId((p) => (p === previewId ? null : p));
+                          },
                         },
                       ).then((engine) => {
-                        if (engine === 'browser' && (ttsVoiceName === 'auto' || ttsVoiceName.startsWith('groq:') || ttsVoiceName.startsWith('openai:'))) {
-                          setMicStatus('Playing browser voice. Add a free Groq key in Settings for human AI Orpheus voice!');
-                          setTimeout(() => setMicStatus(null), 5000);
+                        if (engine === 'paradee') {
+                          setMicStatus(`Playing ${activeSpec.shortName} (mesm-tts · local).`);
+                          setTimeout(() => setMicStatus(null), 4000);
                         } else if (engine === 'none') {
                           setSpeakingMsgId((p) => (p === previewId ? null : p));
                         }
@@ -1653,7 +1685,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             ) : (
               <button
                 type="submit"
-                disabled={!input.trim()}
+                disabled={!input.trim() || isExpandingMentions}
                 className="p-2 nim-accent-btn disabled:opacity-35 text-white rounded-xl flex items-center justify-center nim-pressable"
                 title="Send Prompt"
               >

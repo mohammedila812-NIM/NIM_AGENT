@@ -24,7 +24,7 @@ export type SpecialistJobStatus =
 // ── Specialist Edit Record ───────────────────────────────────────────────────
 
 export const SpecialistEditRecordSchema = z.object({
-  undoId: z.string(),
+  undoId: z.string().optional(),
   kind: z.enum(['html', 'style', 'script']),
   target: z.string(),
   description: z.string(),

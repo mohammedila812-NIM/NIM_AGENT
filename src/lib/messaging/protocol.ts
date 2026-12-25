@@ -146,6 +146,7 @@ const TaskStatusSchema = z.object({
   taskId: z.string(),
   status: z.enum(['running', 'paused', 'done', 'error', 'hitl_waiting', 'plan_preview']),
   detail: z.string().optional(),
+  requiresDoubleConfirmation: z.boolean().optional(),
 });
 
 const TaskResumingSchema = z.object({
@@ -283,6 +284,7 @@ const PlayAlertSoundSchema = z.object({
 
 const ContextMenuTaskSchema = z.object({
   type: z.literal('CONTEXT_MENU_TASK'),
+  id: z.string().optional(),
   instruction: z.string(),
   pageUrl: z.string().optional(),
   tabId: z.number().optional(),

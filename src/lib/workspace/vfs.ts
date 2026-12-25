@@ -261,6 +261,9 @@ This is your autonomous in-browser desktop and persistent file system.
     }
   ): Promise<VFSFile> {
     const norm = normalizePath(path);
+    if (norm === '/') {
+      throw new Error('Cannot write a file at workspace root "/"');
+    }
     const parentDir = getParentPath(norm);
     await this.ensureFolder(parentDir);
 
@@ -354,8 +357,16 @@ This is your autonomous in-browser desktop and persistent file system.
     if (!existing) return false;
 
     if (!permanent && !norm.startsWith('/trash/')) {
-      // Move to trash
-      const trashPath = `/trash/${existing.name}`;
+      // Move to trash without clobbering an existing trashed file with the same basename (M-07)
+      let trashPath = `/trash/${existing.name}`;
+      if (await this.readFile(trashPath)) {
+        const dotIdx = existing.name.lastIndexOf('.');
+        const suffix = `_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const uniqueName = dotIdx > 0
+          ? `${existing.name.slice(0, dotIdx)}${suffix}${existing.name.slice(dotIdx)}`
+          : `${existing.name}${suffix}`;
+        trashPath = `/trash/${uniqueName}`;
+      }
       await this.writeFile(trashPath, existing.content, {
         createdBy: existing.createdBy,
         tags: existing.tags,
@@ -487,6 +498,9 @@ This is your autonomous in-browser desktop and persistent file system.
       throw new Error('Workspace backup exceeds maximum allowed file count (5,000)');
     }
     const allowedAuthors = new Set(['user', 'agent', 'system']);
+    const MAX_ARCHIVE_BYTES = 50 * 1024 * 1024;
+    const encoder = new TextEncoder();
+    let totalBytes = 0;
     let count = 0;
     for (const raw of data.files) {
       if (!raw || typeof raw !== 'object') {
@@ -496,8 +510,16 @@ This is your autonomous in-browser desktop and persistent file system.
       if (typeof f.path !== 'string' || !f.path.trim() || typeof f.content !== 'string') {
         throw new Error('Invalid workspace backup entry: missing string path or content');
       }
-      if (f.content.length > 10 * 1024 * 1024) {
+      if (normalizePath(f.path) === '/') {
+        throw new Error('Invalid workspace backup entry: root path "/" is not writable');
+      }
+      const entryBytes = encoder.encode(f.content).byteLength;
+      if (entryBytes > 10 * 1024 * 1024) {
         throw new Error(`Workspace backup file exceeds 10MB limit: ${f.path}`);
+      }
+      totalBytes += entryBytes;
+      if (totalBytes > MAX_ARCHIVE_BYTES) {
+        throw new Error('Workspace backup exceeds maximum total archive size (50MB)');
       }
       const createdBy = typeof f.createdBy === 'string' && allowedAuthors.has(f.createdBy)
         ? (f.createdBy as 'user' | 'agent' | 'system')

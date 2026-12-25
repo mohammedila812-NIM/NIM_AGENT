@@ -155,6 +155,15 @@ return items.map(m => m.name.toUpperCase());
     if (!raw) return;
 
     const cleanName = raw.startsWith('code/') ? raw.slice('code/'.length) : raw;
+    if (
+      !cleanName ||
+      cleanName.includes('\\') ||
+      cleanName.includes('\0') ||
+      cleanName.split('/').some((seg) => !seg || seg === '.' || seg === '..')
+    ) {
+      setEditorError('Invalid filename. Use a simple relative path inside /code (no ".." or backslashes).');
+      return;
+    }
     const path = `/code/${cleanName}`;
 
     const defaultContent = path.endsWith('.html')
@@ -175,10 +184,16 @@ return items.map(m => m.name.toUpperCase());
 </html>`
       : `// New script: ${cleanName}\nconsole.log("Running ${cleanName}...");\n`;
 
-    await vfs.writeFile(path, defaultContent, {
-      createdBy: 'user',
-      tags: ['code'],
-    });
+    try {
+      await vfs.writeFile(path, defaultContent, {
+        createdBy: 'user',
+        tags: ['code'],
+        overwrite: false,
+      });
+    } catch (err) {
+      setEditorError(err instanceof Error ? err.message : 'Failed to create file.');
+      return;
+    }
 
     setIsCreatingFile(false);
     setNewFilename('');

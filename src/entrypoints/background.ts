@@ -8,7 +8,7 @@ import type { ProviderConfig } from '../lib/llm/types';
 import { isChatModel, inferVisionSupport, type DiscoveredModel } from '../lib/llm/model-registry';
 import { resetTaskCounters, checkBudget } from '../lib/agent/cost-guard';
 import { saveTask, loadTask, type MacroAction } from '../lib/storage/tasks';
-import { recordTaskCompletion } from '../lib/agent/session-store';
+import { isTabIncognito } from '../lib/security/incognito';
 import { sliceRecentPrompts } from '../lib/agent/session-memory';
 import { wrapUntrustedContent } from '../lib/agent/prompts';
 import { isValidMessage } from '../lib/messaging/protocol';
@@ -142,8 +142,9 @@ export default defineBackground(() => {
   onPort('sidepanel-stream', (port) => {
     connectedPorts.add(port);
 
-    port.onMessage.addListener((msg) => {
-      if (msg.type === 'HEARTBEAT') {
+    port.onMessage.addListener((msg: unknown) => {
+      if (!msg || typeof msg !== 'object') return;
+      if ((msg as { type?: unknown }).type === 'HEARTBEAT') {
         port.postMessage({ type: 'PONG' });
       }
     });
@@ -289,16 +290,16 @@ export default defineBackground(() => {
       return true;
     }
 
-    if (message?.type === 'RECORDED_MACRO_STEP' && message.action && !sender.tab?.incognito) {
+    if (!isValidMessage(message)) {
+      return false;
+    }
+
+    if (message.type === 'RECORDED_MACRO_STEP' && !sender.tab?.incognito) {
       void getMacroRecState().then(async (state) => {
         if (!state.active) return;
         const nextSteps = [...state.steps, message.action as MacroAction].slice(0, 200);
         await setMacroRecState({ ...state, steps: nextSteps });
       });
-      return false;
-    }
-
-    if (!isValidMessage(message)) {
       return false;
     }
 
@@ -323,14 +324,6 @@ export default defineBackground(() => {
       return true;
     }
 
-    if (message.type === 'HITL_RESPONSE') {
-      if (!isExtensionOrigin(sender)) {
-        console.warn('[Security] Rejecting HITL_RESPONSE from unauthorized origin:', sender.url || sender.tab?.id);
-        sendResponse({ status: 'rejected', error: 'Unauthorized sender origin' });
-        return true;
-      }
-    }
-
     if (message.type === 'AGENT_RESUME') {
       if (!isExtensionOrigin(sender)) {
         console.warn('[Security] Rejecting AGENT_RESUME from unauthorized origin:', sender.url || sender.tab?.id);
@@ -343,6 +336,11 @@ export default defineBackground(() => {
     }
 
     if (message.type === 'AGENT_STOP') {
+      if (!isExtensionOrigin(sender)) {
+        console.warn('[Security] Rejecting AGENT_STOP from unauthorized origin:', sender.url || sender.tab?.id);
+        sendResponse({ status: 'rejected', error: 'Unauthorized sender origin' });
+        return true;
+      }
       if (activeEngine) {
         activeEngine.abort();
         activeEngine = null;
@@ -613,13 +611,16 @@ async function runAgentStartUnlocked(
   }
 
   const taskCreatedAt = initialCheckpoint ? initialCheckpoint.timestamp : Date.now();
+  // Capture incognito state once at task start so focus changes mid-task cannot leak writes (H-05)
+  const taskIsIncognito = await isTabIncognito(pinnedTabId);
+  const taskPersistOpts = { tabId: pinnedTabId, isIncognito: taskIsIncognito };
   await saveTask({
     taskId,
     instruction,
     status: 'running',
     createdAt: taskCreatedAt,
     updatedAt: Date.now(),
-  });
+  }, taskPersistOpts);
 
   const settings = (await chrome.storage.local.get([
     'activeProviderId',
@@ -649,7 +650,7 @@ async function runAgentStartUnlocked(
       createdAt: taskCreatedAt,
       updatedAt: Date.now(),
       result: errorMsg,
-    });
+    }, taskPersistOpts);
     broadcast({
       type: 'TASK_STATUS',
       taskId,
@@ -784,12 +785,15 @@ async function runAgentStartUnlocked(
           }
         }).catch(() => {});
       },
-      onStatusChange: (status, detail) => {
+      onStatusChange: (status, detail, meta) => {
         broadcast({
           type: 'TASK_STATUS',
           taskId,
           status,
           detail,
+          ...(meta?.requiresDoubleConfirmation !== undefined
+            ? { requiresDoubleConfirmation: meta.requiresDoubleConfirmation }
+            : {}),
         });
 
         if (status === 'done' || status === 'error' || status === 'paused') {
@@ -801,7 +805,7 @@ async function runAgentStartUnlocked(
           }).catch(() => {});
         }
       },
-      onHITLRequired: async (tool, reason) => {
+      onHITLRequired: async (tool, reason, meta) => {
         return new Promise<any>((resolve) => {
           let resolved = false;
           const cleanupFns: Array<() => void> = [];
@@ -827,13 +831,16 @@ async function runAgentStartUnlocked(
             taskId,
             status: 'hitl_waiting',
             detail: `${reason} (${tool.tool})`,
+            ...(meta?.requiresDoubleConfirmation !== undefined
+              ? { requiresDoubleConfirmation: meta.requiresDoubleConfirmation }
+              : {}),
           });
 
           for (const port of connectedPorts) {
             const msgListener = (msg: unknown) => {
-              const m = msg as { type?: string; taskId?: string; approved?: boolean };
-              if (m.type === 'HITL_RESPONSE' && m.taskId === taskId) {
-                finish((m as any).approved ? { approved: true, doubleConfirmed: !!(m as any).doubleConfirmed } : false);
+              if (!isValidMessage(msg)) return;
+              if (msg.type === 'HITL_RESPONSE' && msg.taskId === taskId) {
+                finish(msg.approved ? { approved: true, doubleConfirmed: Boolean(msg.doubleConfirmed) } : false);
               }
             };
             port.onMessage.addListener(msgListener);
@@ -842,12 +849,12 @@ async function runAgentStartUnlocked(
             });
           }
 
-          // Fallback listener on runtime messages (strictly validate extension origin!)
+          // Fallback listener on runtime messages (strictly validate extension origin + schema!)
           const runtimeListener = (message: unknown, sender: chrome.runtime.MessageSender) => {
             if (sender.id !== chrome.runtime.id || !isExtensionOrigin(sender)) return;
-            const m = message as { type?: string; taskId?: string; approved?: boolean };
-            if (m?.type === 'HITL_RESPONSE' && m?.taskId === taskId) {
-              finish((m as any).approved ? { approved: true, doubleConfirmed: !!(m as any).doubleConfirmed } : false);
+            if (!isValidMessage(message)) return;
+            if (message.type === 'HITL_RESPONSE' && message.taskId === taskId) {
+              finish(message.approved ? { approved: true, doubleConfirmed: Boolean(message.doubleConfirmed) } : false);
             }
           };
           chrome.runtime.onMessage.addListener(runtimeListener);
@@ -875,7 +882,7 @@ async function runAgentStartUnlocked(
           createdAt: taskCreatedAt,
           updatedAt: Date.now(),
           result: 'Task was cancelled.',
-        });
+        }, taskPersistOpts);
         broadcast({
           type: 'TASK_STATUS',
           taskId,
@@ -892,8 +899,7 @@ async function runAgentStartUnlocked(
         createdAt: taskCreatedAt,
         updatedAt: Date.now(),
         result: finalResult?.trim() || undefined,
-      });
-      void recordTaskCompletion(taskId, instruction, finalResult?.trim() || '');
+      }, taskPersistOpts);
       broadcast({
         type: 'STREAM_DONE',
         taskId,
@@ -908,7 +914,7 @@ async function runAgentStartUnlocked(
         createdAt: taskCreatedAt,
         updatedAt: Date.now(),
         result: msg,
-      });
+      }, taskPersistOpts);
       broadcast({
         type: 'TASK_STATUS',
         taskId,

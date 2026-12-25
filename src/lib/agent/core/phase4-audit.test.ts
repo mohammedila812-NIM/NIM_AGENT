@@ -231,7 +231,7 @@ describe('Phase 4 Security & Dispatcher Audit Suite', () => {
       expect(result).toContain('Agent halted: Loop detected');
       expect(result).toContain('click_element');
       expect(result).toContain('#nav-next-button');
-      expect(result).toContain('4 consecutive times');
+      expect(result).toContain('repeatedly without making progress');
 
       const errorStatus = statusHistory.find((s) => s.status === 'error');
       expect(errorStatus).toBeDefined();

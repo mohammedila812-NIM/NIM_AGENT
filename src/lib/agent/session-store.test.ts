@@ -81,6 +81,58 @@ describe('Session Store', () => {
     expect(recent[0].step).toBe(5);
   });
 
+  it('preserves all turns under 20 concurrent writeTurn calls', async () => {
+    await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        writeTurn('task-race', {
+          step: i + 1,
+          tool: 'read_page',
+          content: `Concurrent turn ${i + 1}`,
+        }),
+      ),
+    );
+    expect(await getTurnCount('task-race')).toBe(20);
+  });
+
+  it('does not persist to chrome.storage.session when task tabId is incognito even if active tab is normal', async () => {
+    const origTabs = (globalThis as any).chrome.tabs;
+    const origSet = (globalThis as any).chrome.storage.session.set;
+    const setCalls: unknown[] = [];
+    (globalThis as any).chrome.storage.session.set = async (items: unknown) => {
+      setCalls.push(items);
+      return origSet(items);
+    };
+    (globalThis as any).chrome.tabs = {
+      ...origTabs,
+      get: async (id: number) => ({ id, incognito: id === 77, url: 'https://secret.example' }),
+      query: async () => [{ id: 1, incognito: false, url: 'https://normal.example' }],
+    };
+    try {
+      await writeTurn(
+        'task-incog-77',
+        { step: 1, tool: 'read_page', content: 'incognito secret note' },
+        { tabId: 77 } as any,
+      );
+      expect(setCalls).toHaveLength(0);
+    } finally {
+      (globalThis as any).chrome.tabs = origTabs;
+      (globalThis as any).chrome.storage.session.set = origSet;
+    }
+  });
+
+  it('redacts sensitive tokens in targetUrl and taskInstruction', async () => {
+    await writeTurn('task-redact-meta', {
+      step: 1,
+      tool: 'navigate_to',
+      targetUrl: 'https://example.com/callback?api_key=sk-proj-1234567890abcdef123456',
+      taskInstruction: 'Use sk-proj-1234567890abcdef123456 to log in',
+      content: 'ok',
+    });
+    const recent = await getRecentTurns('task-redact-meta', 1);
+    expect(recent[0].targetUrl).not.toContain('sk-proj-1234567890abcdef123456');
+    expect(recent[0].taskInstruction).not.toContain('sk-proj-1234567890abcdef123456');
+  });
+
   it('clears all turns for a specific task', async () => {
     await writeTurn(TEST_TASK_A, { step: 1, tool: 'read_page', content: 'some data' });
     expect(await getTurnCount(TEST_TASK_A)).toBe(1);

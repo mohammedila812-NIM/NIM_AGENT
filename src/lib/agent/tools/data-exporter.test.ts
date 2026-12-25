@@ -40,4 +40,29 @@ describe('Data Exporter Tool', () => {
     expect(formatted).toContain('FILE EXPORTED SUCCESSFULLY');
     expect(formatted).toContain('products.json');
   });
+
+  it('neutralizes CSV formulas, enforces size cap, and hardens sanitizeFilename (M-06)', async () => {
+    const res = await exportDataToFile({
+      format: 'csv',
+      filename: '..\x00bad..',
+      content: '=SUM(1,2),+cmd\n-100,@mention',
+    });
+    expect(res.success).toBe(true);
+    expect(res.filename).not.toMatch(/\0|^\.\./);
+
+    const url = createDataUrl('=SUM(1,2),+cmd\n-100,@mention', 'csv');
+    const decoded = decodeURIComponent(url.split(',')[1]);
+    expect(decoded).toContain("'=SUM(1,2)");
+    expect(decoded).toContain("'+cmd");
+    expect(decoded).toContain("'-100");
+    expect(decoded).toContain("'@mention");
+
+    const huge = await exportDataToFile({
+      format: 'csv',
+      filename: 'huge.csv',
+      content: 'a'.repeat(2 * 1024 * 1024),
+    });
+    expect(huge.success).toBe(false);
+    expect(huge.error).toMatch(/size|limit/i);
+  });
 });

@@ -65,11 +65,14 @@ export function getModelPricing(modelId: string, providerId?: string): ModelPric
     return { inputPerMillion: 15.0, outputPerMillion: 75.0 };
   }
 
-  // 4. Google Gemini
-  if (lower.includes('gemini-2.0-flash') || lower.includes('gemini-1.5-flash')) {
+  // 4. Google Gemini (version-agnostic: flash-lite, flash, pro)
+  if (/gemini.*flash[-_]?lite/.test(lower)) {
+    return { inputPerMillion: 0.075, outputPerMillion: 0.3 };
+  }
+  if (/gemini.*flash/.test(lower)) {
     return { inputPerMillion: 0.1, outputPerMillion: 0.4 };
   }
-  if (lower.includes('gemini-1.5-pro') || lower.includes('gemini-pro')) {
+  if (/gemini.*pro/.test(lower)) {
     return { inputPerMillion: 1.25, outputPerMillion: 5.0 };
   }
 
@@ -118,7 +121,7 @@ export function calculateTokenCost(
 export interface DiscoveredModel {
   id: string;
   contextLength: number;
-  supportsTools: boolean;
+  readonly supportsTools: boolean;
   supportsVision: boolean;
   isAgentTuned: boolean;
   providerLabel: string;

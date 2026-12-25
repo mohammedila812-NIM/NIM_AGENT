@@ -35,7 +35,7 @@ const URL_PARAM_PATTERN = new RegExp(
 );
 
 // Header patterns in raw text (e.g. HTTP headers or console logs)
-const AUTH_HEADER_PATTERN = /(authorization:\s*)(?:bearer|basic|token)?\s*([^\r\n,]+)/gi;
+const AUTH_HEADER_PATTERN = /(authorization:[ \t]*)(?:(?:bearer|basic|token)[ \t]+)?([^\r\n,]+)/gi;
 const COOKIE_HEADER_PATTERN = /(cookie:\s*)([^\r\n]+)/gi;
 const SET_COOKIE_HEADER_PATTERN = /(set-cookie:\s*)([^\r\n]+)/gi;
 
@@ -67,6 +67,9 @@ const SOLANA_WALLET_PATTERN = /\b(?=[1-9A-HJ-NP-Za-km-z]{32,44}\b)(?=[A-Za-z0-9]
 const SSN_PATTERN = /\b\d{3}-\d{2}-\d{4}\b/g;
 const AADHAAR_PATTERN = /(?<!\d[ -])(?<!\d)\b\d{4}[ -]\d{4}[ -]\d{4}(?![ -]?\d)\b/g;
 const PAN_PATTERN = /\b[A-Z]{5}[0-9]{4}[A-Z]\b/g;
+
+// Provider API keys (OpenAI, NVIDIA, Google, GitHub, Groq, Cloudflare)
+const API_KEY_PATTERN = /\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|nvapi-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{30,}|gh[pousr]_[A-Za-z0-9]{25,}|gsk_[A-Za-z0-9]{20,}|cfut_[A-Za-z0-9]{20,})\b/g;
 
 // Contextual OTP / PIN / 2FA codes
 const CONTEXTUAL_OTP_PATTERN = /\b(?:otp|2fa|code|pin|verification\s*code)(?:(?:\s+is|\s+of)?[:\s=-]+)([0-9]{4,8})\b/gi;
@@ -209,6 +212,9 @@ export function redactString(text: string): string {
   out = out.replace(CONTEXTUAL_OTP_PATTERN, (match, code) => {
     return match.replace(code, '[REDACTED_OTP]');
   });
+
+  // 13. Redact provider API keys
+  out = out.replace(API_KEY_PATTERN, '[REDACTED_API_KEY]');
 
   return out;
 }

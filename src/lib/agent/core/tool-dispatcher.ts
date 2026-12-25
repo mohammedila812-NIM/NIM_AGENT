@@ -58,31 +58,8 @@ import {
   processUntrustedPageContent,
   UNTRUSTED_OUTPUT_TOOLS,
 } from '../quarantine';
-import {
-  inspectElement,
-  readConsole,
-  readNetwork,
-  readStorage,
-  getAxTree,
-  editElement,
-  editStyles,
-  liveEditScript,
-  mockRequest,
-  runInPage,
-  trustedClick,
-  trustedType,
-  undoDevToolsEdit,
-  devToolsStatus,
-  devToolsDetach,
-} from '../devtools/tools';
 import { tabLockManager } from '../specialist/tab-lock';
-import {
-  delegateToSpecialist,
-  checkSpecialist,
-  awaitSpecialist,
-  cancelSpecialist,
-  rollbackSpecialistEdits,
-} from '../specialist/tools';
+import { dispatchDevToolsOrSpecialistTool } from './devtools-dispatch';
 import { validateAction } from '../action-validator';
 import { classifyFieldString, maskSensitiveValue } from '../../security/sensitive-fields';
 import { redactSensitiveText } from '../../security/redact';
@@ -96,6 +73,7 @@ export interface ToolExecutionContext {
   failedDomAttempts: number;
   resolveTabId: () => Promise<number>;
   setResolvedTabId: (id: number) => void;
+  clearResolvedTabId?: (tabId: number) => void;
   setFailedDomAttempts: (count: number) => void;
   autoSnapshotAfterAction: (tabId: number) => Promise<string>;
   actionApproved?: boolean;
@@ -151,8 +129,12 @@ export class ToolDispatcher {
   ): Promise<string> {
     let result = await this.dispatchInternal(tool, ctx);
 
-    // Fail-safe quarantine chokepoint: enforce XML enclosure for all untrusted external tools
-    // Never skip wrapping for web_search based on literal substring (spoofable by search snippet!)
+    // Fail-safe quarantine chokepoint: enforce XML enclosure for all untrusted external tools.
+    // Never skip wrapping based on a spoofable mid-string substring (M-02); only skip if the
+    // entire payload is already anchored in <untrusted_external_content ...>...</untrusted_external_content>.
+    const isAlreadyQuarantined =
+      tool.tool !== 'web_search' &&
+      /^<untrusted_external_content\s[^>]*>[\s\S]*<\/untrusted_external_content>$/.test(result.trim());
     if (
       UNTRUSTED_OUTPUT_TOOLS.has(tool.tool) &&
       typeof result === 'string' &&
@@ -160,7 +142,7 @@ export class ToolDispatcher {
       !result.startsWith('TOOL_ERROR') &&
       !result.startsWith('BLOCKED_') &&
       !result.startsWith('ERROR:') &&
-      (tool.tool === 'web_search' || !result.includes('<untrusted_external_content'))
+      !isAlreadyQuarantined
     ) {
       result = wrapUntrustedContent(result, `tool:${tool.tool}`);
     }
@@ -329,7 +311,7 @@ export class ToolDispatcher {
             // Extract interactive elements with rich metadata up to 80 controls
             interface InteractiveEl { index: number; kind: string; meta: string; }
             const interactive: InteractiveEl[] = [];
-            const interactiveQuery = 'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="tab"], [role="menuitem"], [role="option"]';
+            const interactiveQuery = 'button, a[href], input:not([type="hidden"]), select, textarea, [contenteditable="true"], [role="button"], [role="textbox"], [role="tab"], [role="menuitem"], [role="option"]';
             const candidates = Array.from(document.querySelectorAll(interactiveQuery)).filter(isVisible);
 
             // Mind2Act Salience Ranking: prioritize inputs & primary action buttons over passive navigation links
@@ -1328,13 +1310,14 @@ Respond ONLY with valid JSON.`;
           tool.focus,
           ctx.config.providerConfig,
           ctx.config.quarantineModelId ?? ctx.config.model.id,
+          tabInfo?.url || 'page:summarize',
         );
 
         await appendResearchNote({
           sourceUrl: tabInfo?.url ?? '',
           sourceTitle: tabInfo?.title ?? 'Web Page Summary',
           summary,
-        });
+        }, { tabId: tabInfo?.id, isIncognito: tabInfo?.incognito });
 
         return `Summary generated and saved to Research Notes:\n${wrapUntrustedContent(summary, tabInfo?.url || 'page:summary')}`;
       }
@@ -1344,11 +1327,14 @@ Respond ONLY with valid JSON.`;
         const formatted = tabs
           .map((t) => `  - [Tab ID ${t.id}] "${t.title}" (${t.url})${t.active ? ' [ACTIVE]' : ''}`)
           .join('\n');
-        return `OPEN BROWSER TABS (${tabs.length}):\n${wrapUntrustedContent(formatted || '  (none)', 'browser:list_tabs')}`;
+        return wrapUntrustedContent(`OPEN BROWSER TABS (${tabs.length}):\n${formatted || '  (none)'}`, 'browser:list_tabs');
       }
 
       case 'switch_tab': {
         const res = await switchTab(tool.tabId);
+        if (res.success && typeof res.tab?.id === 'number') {
+          ctx.setResolvedTabId(res.tab.id);
+        }
         const text = res.success
           ? `Switched active tab to: "${res.tab?.title}" (${res.tab?.url})`
           : `Failed to switch tab: ${res.error}`;
@@ -1357,6 +1343,9 @@ Respond ONLY with valid JSON.`;
 
       case 'close_tab': {
         const res = await closeTab(tool.tabId);
+        if (res.success && typeof tool.tabId === 'number') {
+          ctx.clearResolvedTabId?.(tool.tabId);
+        }
         return res.success ? 'Tab closed successfully.' : `Failed to close tab: ${res.error}`;
       }
 
@@ -2388,94 +2377,29 @@ Key observation rules:
         return result;
       }
 
-      // ── DevTools (CDP) Dispatch Cases ─────────────────────────────────────
-      case 'inspect_element': {
-        const tabId = await ctx.resolveTabId();
-        return inspectElement({ tabId, isAutonomous: ctx.config.isAutonomous, onHITLRequired: ctx.callbacks.onHITLRequired }, tool);
-      }
-      case 'read_console': {
-        const tabId = await ctx.resolveTabId();
-        return readConsole({ tabId, isAutonomous: ctx.config.isAutonomous, onHITLRequired: ctx.callbacks.onHITLRequired }, tool);
-      }
-      case 'read_network': {
-        const tabId = await ctx.resolveTabId();
-        return readNetwork({ tabId, isAutonomous: ctx.config.isAutonomous, onHITLRequired: ctx.callbacks.onHITLRequired }, tool);
-      }
-      case 'read_storage': {
-        const tabId = await ctx.resolveTabId();
-        return readStorage({ tabId, isAutonomous: ctx.config.isAutonomous, onHITLRequired: ctx.callbacks.onHITLRequired }, tool);
-      }
-      case 'get_ax_tree': {
-        const tabId = await ctx.resolveTabId();
-        return getAxTree({ tabId, isAutonomous: ctx.config.isAutonomous, onHITLRequired: ctx.callbacks.onHITLRequired }, tool);
-      }
-      case 'edit_element': {
-        const tabId = await ctx.resolveTabId();
-        return editElement({ tabId, isAutonomous: ctx.config.isAutonomous, onHITLRequired: ctx.callbacks.onHITLRequired }, tool);
-      }
-      case 'edit_styles': {
-        const tabId = await ctx.resolveTabId();
-        return editStyles({ tabId, isAutonomous: ctx.config.isAutonomous, onHITLRequired: ctx.callbacks.onHITLRequired }, tool);
-      }
-      case 'live_edit_script': {
-        const tabId = await ctx.resolveTabId();
-        return liveEditScript({ tabId, isAutonomous: ctx.config.isAutonomous, onHITLRequired: ctx.callbacks.onHITLRequired }, tool);
-      }
-      case 'mock_request': {
-        const tabId = await ctx.resolveTabId();
-        return mockRequest({ tabId, isAutonomous: ctx.config.isAutonomous, onHITLRequired: ctx.callbacks.onHITLRequired }, tool);
-      }
-      case 'run_in_page': {
-        const tabId = await ctx.resolveTabId();
-        return runInPage({ tabId, isAutonomous: ctx.config.isAutonomous, onHITLRequired: ctx.callbacks.onHITLRequired }, tool);
-      }
-      case 'trusted_click': {
-        const tabId = await ctx.resolveTabId();
-        return trustedClick({ tabId, isAutonomous: ctx.config.isAutonomous, onHITLRequired: ctx.callbacks.onHITLRequired }, tool);
-      }
-      case 'trusted_type': {
-        const tabId = await ctx.resolveTabId();
-        return trustedType({ tabId, isAutonomous: ctx.config.isAutonomous, onHITLRequired: ctx.callbacks.onHITLRequired }, tool);
-      }
-      case 'undo_devtools_edit': {
-        const tabId = await ctx.resolveTabId();
-        return undoDevToolsEdit({ tabId, isAutonomous: ctx.config.isAutonomous, onHITLRequired: ctx.callbacks.onHITLRequired });
-      }
-      case 'devtools_status': {
-        const tabId = await ctx.resolveTabId();
-        return devToolsStatus({ tabId, isAutonomous: ctx.config.isAutonomous, onHITLRequired: ctx.callbacks.onHITLRequired });
-      }
-      case 'devtools_detach': {
-        const tabId = await ctx.resolveTabId();
-        return devToolsDetach({ tabId, isAutonomous: ctx.config.isAutonomous, onHITLRequired: ctx.callbacks.onHITLRequired });
-      }
-
-      // ── Specialist Delegation Cases ───────────────────────────────────────
-      case 'delegate_to_specialist': {
-        const tabId = await ctx.resolveTabId();
-        return delegateToSpecialist({
-          taskId: ctx.taskId,
-          tabId,
-          isAutonomous: ctx.config.isAutonomous,
-          onHITLRequired: ctx.callbacks.onHITLRequired ? async (details) => {
-            return ctx.callbacks.onHITLRequired!(
-              { tool: 'run_in_page', expression: details.reason } as any,
-              `[Specialist HITL - ${details.actor}]: ${details.reason}`,
-            );
-          } : undefined,
-        }, tool);
-      }
-      case 'check_specialist': {
-        return checkSpecialist(tool);
-      }
-      case 'await_specialist': {
-        return awaitSpecialist(tool);
-      }
-      case 'cancel_specialist': {
-        return cancelSpecialist(tool);
-      }
+      // ── DevTools (CDP) & Specialist Delegation Cases (extracted to devtools-dispatch.ts) ─
+      case 'inspect_element':
+      case 'read_console':
+      case 'read_network':
+      case 'read_storage':
+      case 'get_ax_tree':
+      case 'edit_element':
+      case 'edit_styles':
+      case 'live_edit_script':
+      case 'mock_request':
+      case 'run_in_page':
+      case 'trusted_click':
+      case 'trusted_type':
+      case 'undo_devtools_edit':
+      case 'devtools_status':
+      case 'devtools_detach':
+      case 'delegate_to_specialist':
+      case 'check_specialist':
+      case 'await_specialist':
+      case 'cancel_specialist':
       case 'rollback_specialist_edits': {
-        return rollbackSpecialistEdits(tool);
+        const delegated = await dispatchDevToolsOrSpecialistTool(tool, ctx);
+        return delegated ?? `Unknown tool: ${tool.tool}`;
       }
     }
   }

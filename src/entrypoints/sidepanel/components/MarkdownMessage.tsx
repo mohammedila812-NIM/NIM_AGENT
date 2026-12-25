@@ -11,10 +11,10 @@ type Segment =
 
 // ── Inline formatting (bold, italic, code, links) ─────────────────────────────
 
-function renderInline(text: string): React.ReactNode[] {
+export function renderInline(text: string): React.ReactNode[] {
   const parts: React.ReactNode[] = [];
-  // Combined regex for **bold**, _italic_, `code`
-  const re = /(\*\*(.+?)\*\*|_(.+?)_|`([^`]+)`)/g;
+  // Match `code` first, then **bold**, then word-boundary-safe _italic_ so snake_case stays intact (M-10)
+  const re = /(`([^`]+)`|\*\*(.+?)\*\*|(?<![A-Za-z0-9_])_([^_\n]+?)_(?![A-Za-z0-9_]))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
@@ -22,19 +22,19 @@ function renderInline(text: string): React.ReactNode[] {
     if (match.index > lastIndex) {
       parts.push(text.slice(lastIndex, match.index));
     }
-    if (match[2]) {
-      // **bold**
-      parts.push(<strong key={match.index} className="font-semibold text-slate-100">{match[2]}</strong>);
-    } else if (match[3]) {
-      // _italic_
-      parts.push(<em key={match.index} className="italic text-slate-300">{match[3]}</em>);
-    } else if (match[4]) {
+    if (match[2] !== undefined) {
       // `code`
       parts.push(
         <code key={match.index} className="px-1 py-0.5 rounded bg-slate-950/70 border border-slate-700/60 font-mono text-[11px] text-emerald-300">
-          {match[4]}
+          {match[2]}
         </code>
       );
+    } else if (match[3] !== undefined) {
+      // **bold**
+      parts.push(<strong key={match.index} className="font-semibold text-slate-100">{match[3]}</strong>);
+    } else if (match[4] !== undefined) {
+      // _italic_
+      parts.push(<em key={match.index} className="italic text-slate-300">{match[4]}</em>);
     }
     lastIndex = re.lastIndex;
   }
@@ -57,11 +57,39 @@ function isSeparatorLine(line: string): boolean {
 }
 
 function parseTableRow(line: string): string[] {
-  return line
-    .trim()
-    .replace(/^\||\|$/g, '')
-    .split('|')
-    .map((cell) => cell.trim());
+  let trimmed = line.trim();
+  if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
+  // Strip trailing pipe only when not backslash-escaped
+  if (trimmed.endsWith('|')) {
+    let bs = 0;
+    for (let k = trimmed.length - 2; k >= 0 && trimmed[k] === '\\'; k--) bs++;
+    if (bs % 2 === 0) trimmed = trimmed.slice(0, -1);
+  }
+
+  const cells: string[] = [];
+  let cur = '';
+  let inCode = false;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '\\' && trimmed[i + 1] === '|' && !inCode) {
+      cur += '|';
+      i++;
+      continue;
+    }
+    if (ch === '`') {
+      inCode = !inCode;
+      cur += ch;
+      continue;
+    }
+    if (ch === '|' && !inCode) {
+      cells.push(cur.trim());
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  cells.push(cur.trim());
+  return cells;
 }
 
 export function parseMarkdown(text: string): Segment[] {

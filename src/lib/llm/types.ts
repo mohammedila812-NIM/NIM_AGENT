@@ -8,6 +8,7 @@ export interface ChatMessage {
   metadata?: {
     isKeyFinding?: boolean;
     isCompressed?: boolean;
+    isOriginalTask?: boolean;
     taskId?: string;
   };
 }

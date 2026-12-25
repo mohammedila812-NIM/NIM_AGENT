@@ -22,8 +22,16 @@ import { ReActLoopController } from './core/react-loop';
 export interface AgentRunCallbacks {
   onStep?: (stepNumber: number, reasoning: string, toolCall?: ValidatedToolCall, result?: string) => void;
   onChunk?: (chunk: string) => void;
-  onStatusChange?: (status: AgentCheckpoint['status'], detail?: string) => void;
-  onHITLRequired?: (action: ValidatedToolCall, reason: string) => Promise<boolean>;
+  onStatusChange?: (
+    status: AgentCheckpoint['status'],
+    detail?: string,
+    meta?: { requiresDoubleConfirmation?: boolean },
+  ) => void;
+  onHITLRequired?: (
+    action: ValidatedToolCall,
+    reason: string,
+    meta?: { requiresDoubleConfirmation?: boolean },
+  ) => Promise<boolean | { approved: boolean; doubleConfirmed?: boolean }>;
   /** Fired whenever the milestone checklist is created or updated */
   onPlanUpdate?: (checklist: MilestoneChecklist) => void;
 }

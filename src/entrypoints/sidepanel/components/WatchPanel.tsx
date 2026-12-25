@@ -34,8 +34,8 @@ export const WatchPanel: React.FC = () => {
   const [withSound, setWithSound] = useState(true);
   const [panelError, setPanelError] = useState<string | null>(null);
 
-  const loadAll = async () => {
-    setLoading(true);
+  const loadAll = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [items, macroList] = await Promise.all([listWatches(), listMacros()]);
       setWatches(items);
@@ -43,17 +43,21 @@ export const WatchPanel: React.FC = () => {
     } catch {
       // ignore
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     void loadAll();
-    // Refresh list every 10 seconds to update timestamps
-    const timer = setInterval(() => {
-      void loadAll();
-    }, 10_000);
-    return () => clearInterval(timer);
+    const onStorageChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'local' && Object.keys(changes).some((k) => k.startsWith('watch:') || k.startsWith('macro:'))) {
+        void loadAll(true);
+      }
+    };
+    chrome.storage?.onChanged?.addListener(onStorageChange);
+    return () => {
+      chrome.storage?.onChanged?.removeListener(onStorageChange);
+    };
   }, []);
 
   const handleToggle = async (watchId: string) => {

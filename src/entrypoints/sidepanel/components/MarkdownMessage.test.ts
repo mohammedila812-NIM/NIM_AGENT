@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { parseMarkdown } from './MarkdownMessage';
+import React from 'react';
+import { parseMarkdown, renderInline } from './MarkdownMessage';
 
 describe('MarkdownMessage Parser', () => {
   it('parses a standard pipe table into table segment with correct headers and rows', () => {
@@ -84,5 +85,22 @@ Prices as of today.`;
     const segs = parseMarkdown(text);
     expect(segs).toHaveLength(1);
     expect(segs[0].type).toBe('paragraph');
+  });
+
+  it('preserves escaped pipes and pipes inside backticks in tables (M-10)', () => {
+    const text = '| Expr | Notes |\n|---|---|\n| foo \\| bar | `a | b` |';
+    const segs = parseMarkdown(text);
+    expect(segs).toHaveLength(1);
+    const table = segs[0] as Extract<typeof segs[0], { type: 'table' }>;
+    expect(table.rows[0]).toEqual(['foo | bar', '`a | b`']);
+  });
+
+  it('does not mangle snake_case identifiers into italics (M-10)', () => {
+    const nodes = renderInline('Call read_page and fill_form with api_key or _emphasize this_.');
+    const emNodes = nodes.filter(
+      (n): n is React.ReactElement => React.isValidElement(n) && n.type === 'em',
+    );
+    expect(emNodes).toHaveLength(1);
+    expect(emNodes[0].props.children).toBe('emphasize this');
   });
 });

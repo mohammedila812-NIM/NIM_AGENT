@@ -16,6 +16,7 @@
 import type { FallbackStrategy } from './validator';
 import { captureViewportWithMarks } from '../tools/set-of-marks';
 import { hostMatchesAny } from '../sentinel/host-matcher';
+import { isDestructiveAction } from '../security-patterns';
 
 export const EXCLUDED_AUTH_EXEMPT_DOMAINS = [
   'mail.google.com',
@@ -51,14 +52,12 @@ export async function executeFallback(
   elementSelector?: string,
   lastActionName?: string,
 ): Promise<ReflectResult> {
-  if (strategy === 'retry_same' && lastActionName) {
-    const lower = lastActionName.toLowerCase();
-    const isNonIdempotent = /submit|pay|purchase|buy|delete|remove|send|post|transfer|order/i.test(lower);
-    if (isNonIdempotent) {
+  if ((strategy === 'retry_same' || strategy === 'press_enter') && lastActionName) {
+    if (isDestructiveAction(lastActionName)) {
       return {
-        strategy: 'retry_same',
+        strategy,
         executed: false,
-        note: `NON_IDEMPOTENT_ACTION: Auto-retry prevented for non-idempotent action "${lastActionName}" to avoid duplicate transactions.`,
+        note: `NON_IDEMPOTENT_ACTION: Auto-recovery prevented for non-idempotent action "${lastActionName}" to avoid duplicate transactions.`,
       };
     }
   }
@@ -92,9 +91,14 @@ export function pressEnterWorker() {
     active.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
     active.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true }));
   }
-  // Also try submitting the nearest form
+  // Only auto-submit search forms to avoid unintended non-idempotent submissions (H-02)
   const form = active?.closest('form') as HTMLFormElement | null;
-  if (form) form.requestSubmit?.();
+  const isSearchForm =
+    !!form &&
+    (form.getAttribute('role') === 'search' ||
+      !!form.querySelector('input[type="search"]') ||
+      (active instanceof HTMLInputElement && active.type === 'search'));
+  if (form && isSearchForm) form.requestSubmit?.();
 }
 
 async function pressEnterFallback(tabId: number): Promise<ReflectResult> {

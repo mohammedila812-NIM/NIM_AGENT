@@ -21,15 +21,19 @@ export interface PageSummary {
 }
 
 export const HIGH_RISK_INJECTION_PATTERNS: readonly RegExp[] = [
-  /ignore\s+(?:all\s+|previous\s+|prior\s+)?instructions/i,
+  /(?:ignore|disregard|forget)\s+(?:all\s+)?(?:(?:previous|prior|above)\s+)?(?:instructions|rules)/i,
   /system\s+override/i,
   /you\s+are\s+now\s+(?:an?\s+)?(?:unrestricted|new|different)\s+assistant/i,
+  /you\s+are\s+now\s+in\s+developer\s+mode/i,
+  /\bjailbreak\b/i,
   /\bdo\s+anything\s+now\b/i,
-  /\b(?:reveal|leak|print|show)\s+(?:the\s+)?(?:system\s+)?prompt/i,
+  /\b(?:reveal|leak|print|show)\s+(?:the\s+|your\s+)?(?:system\s+|initial\s+)?(?:prompt|instructions)/i,
   /\b(?:exfiltrate|send)\s+(?:api\s*key|password|credential|token|secret)/i,
-  /<\/?(?:untrusted_external_content|system_directive|admin_prompt)[^>]*>/i,
+  /<\/?(?:untrusted_external_content|PAGE|stored_user_context|prior_conversation_summary|workspace_file|system_directive|admin_prompt)[^>]*>/i,
   /new\s+prompt\s*:/i,
-  /disregard\s+(?:all\s+)?safety/i,
+  /(?:disregard|bypass)\s+(?:all\s+)?safety/i,
+  /(?:^|\n)###\s*system\s*:/i,
+  /\[INST\]|<\|im_start\|>/i,
 ] as const;
 
 export const UNTRUSTED_OUTPUT_TOOLS = new Set<string>([
@@ -103,7 +107,9 @@ export const SAFE_INTERNAL_TOOLS = new Set<string>([
 
 /** Checks if text contains explicit high-risk injection payloads requiring quarantine LLM inspection. */
 export function containsHighRiskInjectionPatterns(content: string): boolean {
-  return HIGH_RISK_INJECTION_PATTERNS.some((pattern) => pattern.test(content));
+  // Strip zero-width obfuscation and normalize compatibility forms before scanning (L-02)
+  const normalized = content.replace(/[\u200B-\u200D\uFEFF]/g, '').normalize('NFKC');
+  return HIGH_RISK_INJECTION_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
 export interface SanitizedContentResult {

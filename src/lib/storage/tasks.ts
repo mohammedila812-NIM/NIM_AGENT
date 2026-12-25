@@ -1,4 +1,4 @@
-import { isTabIncognito } from '../security/incognito';
+import { shouldSkipPersistence, type PersistenceContext } from '../security/incognito';
 import { classifyFieldString } from '../security/sensitive-fields';
 import { redactSensitiveText, redactUrl } from '../security/redact';
 
@@ -67,8 +67,8 @@ export async function pruneTasks(): Promise<void> {
   }
 }
 
-export async function saveTask(task: StoredTask): Promise<void> {
-  if (await isTabIncognito()) {
+export async function saveTask(task: StoredTask, opts?: PersistenceContext): Promise<void> {
+  if (await shouldSkipPersistence(opts)) {
     return;
   }
   const cleanTask: StoredTask = {
@@ -98,8 +98,8 @@ export async function deleteTask(taskId: string): Promise<void> {
   await chrome.storage.local.remove(`task:${taskId}`);
 }
 
-export async function saveMacro(macro: Macro): Promise<void> {
-  if (await isTabIncognito()) {
+export async function saveMacro(macro: Macro, opts?: PersistenceContext): Promise<void> {
+  if (await shouldSkipPersistence(opts)) {
     throw new Error('Saving macros is strictly disabled in Incognito mode.');
   }
   const sanitizedSequence = macro.actionSequence.map((act) => {
@@ -171,8 +171,11 @@ export interface ResearchNote {
   timestamp: number;
 }
 
-export async function appendResearchNote(note: Omit<ResearchNote, 'id' | 'timestamp'> & { id?: string; timestamp?: number }): Promise<void> {
-  if (await isTabIncognito()) {
+export async function appendResearchNote(
+  note: Omit<ResearchNote, 'id' | 'timestamp'> & { id?: string; timestamp?: number },
+  opts?: PersistenceContext,
+): Promise<void> {
+  if (await shouldSkipPersistence(opts)) {
     return;
   }
   const r = await chrome.storage.local.get('researchNotes');

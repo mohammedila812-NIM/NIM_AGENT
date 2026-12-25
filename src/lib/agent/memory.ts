@@ -74,7 +74,18 @@ export async function compressIfNeeded(
 
   if (messages.length < 4) return messages;
 
-  const [sysMsg, taskMsg, ...rest] = messages;
+  const sysIdx = messages.findIndex((m) => m.role === 'system');
+  const sysMsg = sysIdx >= 0 ? messages[sysIdx] : messages[0];
+  const resolvedSysIdx = sysIdx >= 0 ? sysIdx : 0;
+
+  // Locate the real original user task by explicit tag first (survives triad_task_plan,
+  // situationalBlock, and session-memory history shifting array indices — H-06).
+  const taggedTaskIdx = messages.findIndex(
+    (m, i) => i !== resolvedSysIdx && m.metadata?.isOriginalTask === true,
+  );
+  const taskIdx = taggedTaskIdx >= 0 ? taggedTaskIdx : (resolvedSysIdx === 0 ? 1 : 0);
+  const taskMsg = messages[taskIdx];
+  const rest = messages.filter((_, i) => i !== resolvedSysIdx && i !== taskIdx);
   const turns = groupIntoAtomicTurns(rest);
 
   const keyFindingsTurns = turns.filter((t) => t.isKeyFinding);

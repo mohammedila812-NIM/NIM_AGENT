@@ -18,6 +18,7 @@ import {
 } from './types';
 import { stripThinkingBlocks, parseSpecialistAction } from './json-action-protocol';
 import { isDevToolsBlockedUrl } from '../devtools/policy';
+import { cdpSession } from '../devtools/cdp-session';
 import {
   inspectElement,
   readConsole,
@@ -358,32 +359,44 @@ export class SpecialistRunner {
         case 'get_ax_tree':
           res = await getAxTree(ctx, args as { maxDepth?: number });
           break;
-        case 'edit_element':
+        case 'edit_element': {
+          const prevUndoId = cdpSession.getUndoHistory(ctx.tabId).at(-1)?.id;
           res = await editElement(ctx, args as { selector: string; outerHTML?: string; attributeName?: string; attributeValue?: string });
-          edits.push({
-            undoId: crypto.randomUUID(),
-            kind: 'html',
-            target: String(args.selector || 'element'),
-            description: args.outerHTML ? 'Modified outerHTML' : `Set attribute ${args.attributeName}`,
-          });
+          if (res.startsWith('Successfully ')) {
+            const newUndoId = cdpSession.getUndoHistory(ctx.tabId).at(-1)?.id;
+            edits.push({
+              undoId: newUndoId && newUndoId !== prevUndoId ? newUndoId : undefined,
+              kind: 'html',
+              target: String(args.selector || 'element'),
+              description: args.outerHTML ? 'Modified outerHTML' : `Set attribute ${args.attributeName}`,
+            });
+          }
           break;
-        case 'edit_styles':
+        }
+        case 'edit_styles': {
+          const prevUndoId = cdpSession.getUndoHistory(ctx.tabId).at(-1)?.id;
           res = await editStyles(ctx, args as { selector: string; cssText: string });
-          edits.push({
-            undoId: crypto.randomUUID(),
-            kind: 'style',
-            target: String(args.selector || 'element'),
-            description: `Applied styles: ${String(args.cssText || '').slice(0, 40)}`,
-          });
+          if (res.startsWith('Successfully ')) {
+            const newUndoId = cdpSession.getUndoHistory(ctx.tabId).at(-1)?.id;
+            edits.push({
+              undoId: newUndoId && newUndoId !== prevUndoId ? newUndoId : undefined,
+              kind: 'style',
+              target: String(args.selector || 'element'),
+              description: `Applied styles: ${String(args.cssText || '').slice(0, 40)}`,
+            });
+          }
           break;
+        }
         case 'live_edit_script':
           res = await liveEditScript(ctx, args as { scriptId: string; newSource: string });
-          edits.push({
-            undoId: crypto.randomUUID(),
-            kind: 'script',
-            target: String(args.scriptId),
-            description: 'Live-edited V8 script source',
-          });
+          if (res.startsWith('Successfully ')) {
+            edits.push({
+              undoId: undefined,
+              kind: 'script',
+              target: String(args.scriptId),
+              description: 'Live-edited V8 script source',
+            });
+          }
           break;
         case 'mock_request':
           res = await mockRequest(ctx, args as { urlPattern: string; responseCode?: number; responseBody?: string });

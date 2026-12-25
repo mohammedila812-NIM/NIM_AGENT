@@ -38,11 +38,25 @@ export function initPortManager(): void {
       return;
     }
 
-    // Sidepanel stream port must come strictly from an extension page origin (not a content script)
+    // Sidepanel stream port must come strictly from the sidepanel extension page
     if (port.name === 'sidepanel-stream') {
-      const extPrefix = chrome.runtime.getURL('');
-      if (!port.sender?.url || !port.sender.url.startsWith(extPrefix)) {
-        console.warn('[PortManager] Rejected sidepanel-stream port from non-extension origin:', port.sender?.url);
+      let isSidepanel = false;
+      try {
+        if (port.sender?.url) {
+          const parsed = new URL(port.sender.url);
+          const expectedOrigin = new URL(chrome.runtime.getURL('')).origin;
+          isSidepanel = parsed.origin === expectedOrigin && parsed.pathname === '/sidepanel.html';
+        }
+      } catch {
+        isSidepanel = false;
+      }
+      if (!isSidepanel) {
+        console.warn('[PortManager] Rejected sidepanel-stream port from unauthorized origin:', port.sender?.url);
+        void appendSecurityEvent({
+          type: 'sender_rejected',
+          senderId: port.sender?.id ?? 'unknown',
+          portName: port.name,
+        });
         port.disconnect();
         return;
       }

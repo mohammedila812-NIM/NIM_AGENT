@@ -31,6 +31,7 @@ export default function App() {
   const [currentInstruction, setCurrentInstruction] = useState('');
   const [taskStatus, setTaskStatus] = useState('idle');
   const [hitlDetail, setHitlDetail] = useState<string | null>(null);
+  const [hitlRequiresDoubleConfirm, setHitlRequiresDoubleConfirm] = useState(false);
   const [traceSteps, setTraceSteps] = useState<
     Array<{
       stepNumber: number;
@@ -68,8 +69,18 @@ export default function App() {
       } catch { /* ignore */ }
     };
     void checkDevTools();
-    const interval = setInterval(checkDevTools, 2500);
-    return () => clearInterval(interval);
+    const onTabActivated = () => { void checkDevTools(); };
+    const onStorageChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'session' && Object.keys(changes).some((k) => k.startsWith('devtools_tier_'))) {
+        void checkDevTools();
+      }
+    };
+    chrome.tabs?.onActivated?.addListener(onTabActivated);
+    chrome.storage?.onChanged?.addListener(onStorageChange);
+    return () => {
+      chrome.tabs?.onActivated?.removeListener(onTabActivated);
+      chrome.storage?.onChanged?.removeListener(onStorageChange);
+    };
   }, []);
 
   const portRef = useRef<chrome.runtime.Port | null>(null);
@@ -94,6 +105,7 @@ export default function App() {
         chunk?: string;
         status?: string;
         detail?: string;
+        requiresDoubleConfirmation?: boolean;
         finalResult?: string;
         stepNumber?: number;
         tool?: string;
@@ -201,8 +213,10 @@ export default function App() {
         setTaskStatus(m.status);
         if (m.status === 'hitl_waiting') {
           setHitlDetail(m.detail ?? null);
+          setHitlRequiresDoubleConfirm(Boolean(m.requiresDoubleConfirmation));
         } else {
           setHitlDetail(null);
+          setHitlRequiresDoubleConfirm(false);
         }
         if (m.status === 'error') {
           if (m.taskId && finalizedTaskIds.has(m.taskId)) return;
@@ -280,8 +294,9 @@ export default function App() {
 
     connectPort();
 
-    // Heartbeat every 10s
+    // Heartbeat only while a task is actively running (avoids idle worker wakeups — L-03)
     const interval = setInterval(() => {
+      if (!activeTaskIdRef.current) return;
       if (portRef.current) {
         try {
           portRef.current.postMessage({ type: 'HEARTBEAT' });
@@ -368,14 +383,29 @@ export default function App() {
   const handleStartTaskRef = useRef(handleStartTask);
   handleStartTaskRef.current = handleStartTask;
 
+  const handledContextTaskIdsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
+    const claimContextTask = (pending: { id?: string; instruction?: string; tabId?: number; timestamp?: number }): boolean => {
+      if (!pending.instruction) return false;
+      const key = pending.id || `${pending.tabId ?? 'none'}:${pending.timestamp ?? 0}:${pending.instruction}`;
+      if (handledContextTaskIdsRef.current.has(key)) return false;
+      handledContextTaskIdsRef.current.add(key);
+      if (handledContextTaskIdsRef.current.size > 50) {
+        const first = handledContextTaskIdsRef.current.values().next().value;
+        if (first) handledContextTaskIdsRef.current.delete(first);
+      }
+      return true;
+    };
+
     const consumePendingContextTask = async () => {
       try {
         if (!chrome.storage?.session) return;
         const data = await chrome.storage.session.get('pendingContextTask');
-        const pending = data?.pendingContextTask as { instruction?: string; tabId?: number } | undefined;
+        const pending = data?.pendingContextTask as { id?: string; instruction?: string; tabId?: number; timestamp?: number } | undefined;
         if (pending?.instruction) {
           await chrome.storage.session.remove('pendingContextTask');
+          if (!claimContextTask(pending)) return;
           setActiveTab('chat');
           void handleStartTaskRef.current(pending.instruction, false, pending.tabId);
         }
@@ -383,8 +413,11 @@ export default function App() {
     };
     void consumePendingContextTask();
 
-    const runtimeListener = (message: unknown) => {
-      const msg = message as { type?: string; instruction?: string; tabId?: number };
+    const runtimeListener = (message: unknown, sender: chrome.runtime.MessageSender) => {
+      if (sender.id && typeof chrome !== 'undefined' && chrome.runtime?.id && sender.id !== chrome.runtime.id) {
+        return;
+      }
+      const msg = message as { type?: string; id?: string; instruction?: string; tabId?: number; timestamp?: number };
       if (msg?.type === 'PLAY_ALERT_SOUND') {
         void chrome.storage?.local?.get('alertSoundPreset').then((res) => {
           const preset = res?.alertSoundPreset as 'chime' | 'double' | 'muted' | undefined;
@@ -397,6 +430,7 @@ export default function App() {
         if (chrome.storage?.session) {
           void chrome.storage.session.remove('pendingContextTask').catch(() => {});
         }
+        if (!claimContextTask(msg)) return;
         setActiveTab('chat');
         void handleStartTaskRef.current(msg.instruction, false, msg.tabId);
       }
@@ -563,6 +597,7 @@ export default function App() {
             agentSteps={agentSteps}
             taskStatus={taskStatus}
             hitlDetail={hitlDetail}
+          hitlRequiresDoubleConfirm={hitlRequiresDoubleConfirm}
             onHITLResponse={handleHITLResponse}
             costState={costState}
             autoSpeakRequest={autoSpeakRequest}

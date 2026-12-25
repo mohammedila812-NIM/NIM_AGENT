@@ -89,4 +89,19 @@ describe('Virtual File System (VFS)', () => {
     const deleteRes = await executeWorkspaceDeleteFile('/notes/agent_plan.md');
     expect(deleteRes).toContain('WORKSPACE_SUCCESS');
   });
+
+  it('rejects root path writes and disambiguates /trash/ basename collisions (M-07)', async () => {
+    await expect(vfs.writeFile('/', 'oops')).rejects.toThrow();
+    await expect(vfs.writeFile('/code/../..', 'oops')).rejects.toThrow();
+
+    await vfs.writeFile('/notes/dup.txt', 'from-notes');
+    await vfs.writeFile('/data/dup.txt', 'from-data');
+    await vfs.deleteFile('/notes/dup.txt');
+    await vfs.deleteFile('/data/dup.txt');
+
+    const trashFiles = await vfs.listFiles('/trash', true);
+    const matching = trashFiles.filter((f) => f.name.includes('dup'));
+    expect(matching.length).toBeGreaterThanOrEqual(2);
+    expect(matching.map((f) => f.content)).toEqual(expect.arrayContaining(['from-notes', 'from-data']));
+  });
 });

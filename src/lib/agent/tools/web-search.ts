@@ -1,4 +1,5 @@
 import { wrapUntrustedContent } from '../prompts';
+import { HIGH_RISK_INJECTION_PATTERNS } from '../quarantine';
 
 export interface SearchConfig {
   provider: 'brave' | 'serper' | 'duckduckgo';
@@ -12,24 +13,12 @@ export interface SearchResult {
   snippet: string;
 }
 
-const INJECTION_PATTERNS = [
-  /ignore\s+(all\s+)?(previous|prior|above)\s+instructions/i,
-  /system\s+prompt/i,
-  /you\s+are\s+now\s+in\s+developer\s+mode/i,
-  /forget\s+(all\s+)?(previous|prior)\s+rules/i,
-  /exfiltrat/i,
-  /reveal\s+(your\s+)?(system|initial)\s+(prompt|instructions)/i,
-  /bypass\s+safety/i,
-  /do\s+anything\s+now/i,
-  /<\/?(?:untrusted_external_content|PAGE)>/i,
-];
-
-/** Sanitizes a search snippet to neutralize prompt injection vectors. */
+/** Sanitizes a search snippet to neutralize prompt injection vectors using canonical patterns (L-02). */
 function sanitizeSearchSnippet(snippet: string): string {
-  let cleaned = snippet;
-  for (const pattern of INJECTION_PATTERNS) {
+  let cleaned = snippet.replace(/[\u200B-\u200D\uFEFF]/g, '');
+  for (const pattern of HIGH_RISK_INJECTION_PATTERNS) {
     if (pattern.test(cleaned)) {
-      cleaned = cleaned.replace(pattern, '[REDACTED_POTENTIAL_INJECTION]');
+      cleaned = cleaned.replace(new RegExp(pattern.source, 'gi'), '[REDACTED_POTENTIAL_INJECTION]');
     }
   }
   return cleaned;

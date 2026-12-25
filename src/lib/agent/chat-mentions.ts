@@ -150,6 +150,25 @@ async function defaultReadTabText(tabId: number): Promise<{ url: string; title: 
   }
 }
 
+const ALLOWED_MENTION_ROOTS = ['/research/', '/notes/', '/code/', '/data/'];
+
+function escapeXmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function isAllowedMentionFilePath(rawPath: string): boolean {
+  if (!rawPath || /[\0\r\n\\<>"]/.test(rawPath)) return false;
+  const trimmed = rawPath.trim();
+  if (!trimmed.startsWith('/')) return false;
+  const segments = trimmed.split('/').filter(Boolean);
+  if (segments.some((seg) => seg === '..' || seg === '.')) return false;
+  return ALLOWED_MENTION_ROOTS.some((root) => trimmed.startsWith(root));
+}
+
 export async function expandContextMentions(
   input: string,
   deps: MentionDependencies = {},
@@ -165,13 +184,17 @@ export async function expandContextMentions(
   const attachedBlocks: string[] = [];
 
   for (const path of filePaths) {
+    if (!isAllowedMentionFilePath(path)) continue;
     try {
       const file = await readFile(path);
-      if (!file) continue;
+      if (!file || !isAllowedMentionFilePath(file.path)) continue;
+      const safePath = escapeXmlAttr(file.path);
       const snippet = file.content.slice(0, MAX_MENTION_CHARS);
-      attachedBlocks.push(
-        `<workspace_file path="${file.path}">\n${snippet}${file.content.length > MAX_MENTION_CHARS ? '\n...[truncated]' : ''}\n</workspace_file>`,
+      const wrapped = wrapUntrustedContent(
+        `${snippet}${file.content.length > MAX_MENTION_CHARS ? '\n...[truncated]' : ''}`,
+        `workspace_file:${file.path}`,
       );
+      attachedBlocks.push(`<workspace_file path="${safePath}">\n${wrapped}\n</workspace_file>`);
     } catch {
       // Skip unreadable file cleanly
     }

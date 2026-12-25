@@ -37,4 +37,30 @@ describe('Checkpoint Management', () => {
     const loaded = await loadCheckpoint('task-test-1');
     expect(loaded).toBeNull();
   });
+
+  it('masks sensitive trusted_type.text in actionLog and pendingToolCall', async () => {
+    const cp: AgentCheckpoint = {
+      ...sampleCheckpoint,
+      taskId: 'task-trusted-secret',
+      pendingToolCall: {
+        tool: 'trusted_type',
+        fieldName: 'password',
+        text: 'SuperSecretPass!99',
+      } as any,
+      actionLog: [
+        {
+          action: {
+            tool: 'trusted_type',
+            fieldName: 'password',
+            text: 'SuperSecretPass!99',
+          } as any,
+          timestamp: Date.now(),
+        },
+      ],
+    };
+
+    await saveCheckpoint(cp);
+    const loaded = await loadCheckpoint('task-trusted-secret');
+    expect(JSON.stringify(loaded)).not.toContain('SuperSecretPass!99');
+  });
 });

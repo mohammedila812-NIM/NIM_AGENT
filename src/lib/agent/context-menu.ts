@@ -81,6 +81,7 @@ export function setupContextMenus(): void {
     if (instruction) {
       const payload = {
         type: 'CONTEXT_MENU_TASK' as const,
+        id: crypto.randomUUID(),
         instruction,
         pageUrl,
         tabId: tab.id,

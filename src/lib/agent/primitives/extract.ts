@@ -86,14 +86,16 @@ export async function extractStructuredData(
 
   const rawRecords = results[0]?.result ?? [];
 
-  // Convert to CSV
+  // Convert to CSV with formula neutralization (M-06) for both headers and values
+  const escapeCsvCell = (raw: string): string => {
+    const str = String(raw ?? '');
+    const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
   const headers = options.fields;
-  const csvLines: string[] = [headers.join(',')];
+  const csvLines: string[] = [headers.map(escapeCsvCell).join(',')];
   for (const r of rawRecords) {
-    const rowValues = headers.map(h => {
-      const val = (r[h] || '').replace(/"/g, '""');
-      return `"${val}"`;
-    });
+    const rowValues = headers.map((h) => escapeCsvCell(r[h] || ''));
     csvLines.push(rowValues.join(','));
   }
 

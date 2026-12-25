@@ -483,6 +483,10 @@ export async function executeMacro(
         combinedDescriptor,
         [],
         macro.macroId,
+        {
+          submitWithEnter: Boolean(action.args?.submitWithEnter),
+          key: typeof action.args?.key === 'string' ? action.args.key : undefined,
+        },
       );
 
       if (validation.riskLevel === 'block') {

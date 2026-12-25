@@ -6,8 +6,17 @@
 
 import { chatCompletion, type ChatCompletionOptions } from '../../llm/client';
 import type { ChatMessage, ContentPart } from '../../llm/types';
-import { CHAT_SYSTEM_PROMPT, AGENT_SYSTEM_PROMPT, applyVoiceModePrompt, classifyIntent, formatToolResult, wrapUntrustedContent } from '../prompts';
+import {
+  CHAT_SYSTEM_PROMPT,
+  AGENT_SYSTEM_PROMPT,
+  applyVoiceModePrompt,
+  buildSituationalContextBlock,
+  classifyIntent,
+  formatToolResult,
+  wrapUntrustedContent,
+} from '../prompts';
 import { AGENT_TOOLS, validateToolCall } from '../tools';
+import { selectToolsForTurn } from '../tools/tool-groups';
 import { InjectionDetectedError } from '../quarantine';
 import { validateAction } from '../action-validator';
 import {
@@ -18,6 +27,7 @@ import {
   estimateTokenCountFromChars,
 } from '../cost-guard';
 import { saveCheckpoint, deleteCheckpoint, type AgentCheckpoint } from '../checkpoint';
+import type { AgentAction } from '../../messaging/protocol';
 import { compressIfNeeded, estimateTokens } from '../memory';
 import { appendSecurityEvent } from '../../security/audit-log';
 import { summarizeContent } from '../tools/summarizer';
@@ -31,6 +41,13 @@ import { TriadCoordinator } from './triad-coordinator';
 import { ToolDispatcher, type ToolExecutionContext } from './tool-dispatcher';
 import { specialistRegistry } from '../specialist/specialist-registry';
 
+export class TabClosedError extends Error {
+  constructor(tabId: number) {
+    super(`Bound tab (${tabId}) was closed. Refusing to silently act on another tab; call list_tabs to pick a target.`);
+    this.name = 'TabClosedError';
+  }
+}
+
 export class ReActLoopController {
   private taskId: string;
   private instruction: string;
@@ -42,7 +59,11 @@ export class ReActLoopController {
   private scopeDomains: string[] = [];
   private failedDomAttempts = 0;
   private resolvedTabId?: number;
+  private isIncognitoTask?: boolean;
+  private toolsDisabledForRun = false;
   private recentActionSignatures: string[] = [];
+  private lastActionSummary = 'none';
+  private blockedLoopRepeats = 0;
 
   private triadCoordinator: TriadCoordinator;
   private toolDispatcher: ToolDispatcher;
@@ -71,14 +92,29 @@ export class ReActLoopController {
     return this.isAborted;
   }
 
+  public clearResolvedTabId(tabId: number): void {
+    if (this.resolvedTabId === tabId) {
+      this.resolvedTabId = undefined;
+    }
+  }
+
   public async resolveTabId(): Promise<number> {
-    if (this.config.pinnedTabId) return this.config.pinnedTabId;
+    if (this.config.pinnedTabId) {
+      try {
+        const pinned = await chrome.tabs.get(this.config.pinnedTabId);
+        if (pinned?.id) return pinned.id;
+      } catch {
+        throw new TabClosedError(this.config.pinnedTabId);
+      }
+      return this.config.pinnedTabId;
+    }
     if (this.resolvedTabId) {
       try {
         const tab = await chrome.tabs.get(this.resolvedTabId);
         if (tab?.id && !tab.url?.startsWith('chrome-extension://')) return tab.id;
       } catch {
-        // Tab closed, re-query below
+        // Unexpected close of a bound tab — never silently rebind to a different site/tab (H-03)
+        throw new TabClosedError(this.resolvedTabId);
       }
     }
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -208,6 +244,13 @@ export class ReActLoopController {
     return hasScratchpadPattern;
   }
 
+  private persistenceOpts(): { tabId?: number; isIncognito?: boolean } {
+    return {
+      tabId: this.resolvedTabId ?? this.config.pinnedTabId,
+      isIncognito: this.isIncognitoTask,
+    };
+  }
+
   private getUserPrompts(): string[] {
     const list: string[] = [];
     if (this.instruction) list.push(this.instruction);
@@ -242,23 +285,72 @@ export class ReActLoopController {
 
     const actionLog = initialCheckpoint ? initialCheckpoint.actionLog : [];
 
-    // Populate initial scopeDomains from the active/pinned tab hostname
-    if (this.scopeDomains.length === 0) {
-      try {
-        const initTabId = await this.resolveTabId();
-        const initTab = await chrome.tabs.get(initTabId);
-        if (initTab?.url && /^https?:\/\//i.test(initTab.url)) {
-          const host = new URL(initTab.url).hostname.toLowerCase();
-          if (host) this.scopeDomains.push(host);
-        }
-      } catch {
-        // No resolvable web tab at task start
+    // Resolve initial active tab metadata for scopeDomains and tail situational context.
+    // Untrusted page-derived title/URL are strictly quarantined inside <untrusted_external_content>
+    // in a lower-privilege user context message — never injected into role: 'system' (MEM-01).
+    let initTab: chrome.tabs.Tab | undefined;
+    let openTabCount: number | undefined;
+    try {
+      const initTabId = await this.resolveTabId();
+      initTab = await chrome.tabs.get(initTabId);
+      if (this.isIncognitoTask === undefined) {
+        this.isIncognitoTask = Boolean(initTab?.incognito);
       }
+      if (this.scopeDomains.length === 0 && initTab?.url && /^https?:\/\//i.test(initTab.url)) {
+        const host = new URL(initTab.url).hostname.toLowerCase();
+        if (host) this.scopeDomains.push(host);
+      }
+    } catch {
+      // No resolvable web tab at task start
+    }
+    try {
+      const allWindowTabs = await chrome.tabs.query({ currentWindow: true });
+      openTabCount = allWindowTabs.length;
+    } catch {
+      // Ignore tab count query errors
+    }
+
+    if (!initialCheckpoint && !isChatMode) {
+      const situationalBlock = buildSituationalContextBlock({
+        date: new Date().toISOString().slice(0, 10),
+        activeTabTitle: initTab?.title,
+        activeTabUrl: initTab?.url,
+        openTabCount,
+        incognito: initTab?.incognito,
+        inputMode: this.config.isVoiceInput ? 'voice' : 'typed',
+      });
+      // Place after static system prompt and history, immediately before the final user instruction,
+      // so role: 'system' stays cacheable and this.instruction remains the final highest-recency message.
+      const insertIdx = Math.max(1, transcript.length - 1);
+      transcript.splice(insertIdx, 0, {
+        role: 'user',
+        content: situationalBlock,
+      });
+    }
+
+    // Fail-closed capability gates for dynamic tool pruning (CDP & Specialist).
+    let devtoolsEnabled = false;
+    let hasSpecialistModel = false;
+    try {
+      const stored = (await chrome.storage.local.get(['devtoolsEnabled', 'specialistSettings'])) as {
+        devtoolsEnabled?: unknown;
+        specialistSettings?: { roles?: Record<string, { modelId?: unknown }> };
+      };
+      devtoolsEnabled = stored?.devtoolsEnabled === true;
+      const roles = stored?.specialistSettings?.roles;
+      if (roles && typeof roles === 'object') {
+        hasSpecialistModel = Object.values(roles).some(
+          (r) => typeof r?.modelId === 'string' && r.modelId.trim().length > 0,
+        );
+      }
+    } catch {
+      devtoolsEnabled = false;
+      hasSpecialistModel = false;
     }
 
     if (!initialCheckpoint) {
       clearRecordedSensitiveEntries();
-      void recordTaskStart(this.taskId, this.instruction);
+      void recordTaskStart(this.taskId, this.instruction, this.persistenceOpts());
     }
 
     this.callbacks.onStatusChange?.('running');
@@ -343,7 +435,7 @@ export class ReActLoopController {
               transcript,
               actionLog,
               timestamp: Date.now(),
-            });
+            }, this.persistenceOpts());
             return errorMsg;
           }
         }
@@ -360,29 +452,69 @@ export class ReActLoopController {
         transcript,
         actionLog,
         timestamp: Date.now(),
-      });
+      }, this.persistenceOpts());
 
       // 4. LLM call
-      const isNearLimit = currentStep >= maxIters - 2;
-      const shouldUseTools = !isChatMode && this.config.model.supportsTools !== false && !isNearLimit;
-      const candidateTools = shouldUseTools
-        ? (this.config.toolAllowlist
-            ? AGENT_TOOLS.filter((t) => this.config.toolAllowlist!.includes(t.function.name))
-            : AGENT_TOOLS)
+      const isNearLimit = currentStep >= Math.max(2, Math.floor(maxIters * 0.8));
+      const isFinalStep = currentStep >= maxIters;
+      const shouldUseTools = !isChatMode && this.config.model.supportsTools !== false && !this.toolsDisabledForRun && !isFinalStep;
+      let hasActiveSpecialistJobs = false;
+      if (shouldUseTools && hasSpecialistModel) {
+        try {
+          const jobs = await specialistRegistry.listJobsForTask(this.taskId);
+          hasActiveSpecialistJobs = jobs.some((j) => j.status === 'running' || j.status === 'pending');
+        } catch {
+          hasActiveSpecialistJobs = false;
+        }
+      }
+      const toolSelection = shouldUseTools
+        ? selectToolsForTurn(
+            this.instruction,
+            {
+              devtoolsEnabled,
+              hasSpecialistModel,
+              toolAllowlist: this.config.toolAllowlist,
+              hasActiveSpecialistJobs,
+            },
+            AGENT_TOOLS,
+          )
         : undefined;
-      const activeTools = candidateTools && candidateTools.length > 0 ? candidateTools : undefined;
+      const activeTools = !isFinalStep && toolSelection && toolSelection.tools.length > 0
+        ? toolSelection.tools
+        : undefined;
 
       this.pruneOldDomSnapshots(transcript);
       let callTranscript = transcript;
-      if (!isChatMode && isNearLimit) {
+      if (!isChatMode) {
+        const triedShort = this.recentActionSignatures
+          .slice(-4)
+          .map((s) => s.split(':')[0])
+          .join(', ');
+        const activeMilestone = this.triadCoordinator.getChecklist()?.milestones.find((m) => m.status === 'active')?.label;
+        const progressParts = [
+          `Step ${currentStep}/${maxIters}`,
+          activeMilestone ? `Milestone: ${activeMilestone.slice(0, 80)}` : null,
+          `Last: ${this.lastActionSummary}`,
+          triedShort ? `Recent tools: [${triedShort}]` : null,
+        ].filter(Boolean);
         callTranscript = [
           ...transcript,
+          { role: 'user' as const, content: `[Progress] ${progressParts.join(' | ')}` },
+        ];
+      }
+      if (!isChatMode && isNearLimit) {
+        callTranscript = [
+          ...callTranscript,
           {
             role: 'user',
-            content: `[System Notice: Maximum step budget is approaching. Please conclude the user's original task: "${this.instruction}". State the actions completed or provide your answer cleanly without calling further tools.]`,
+            content: `[Wrap up] Step ${currentStep}/${maxIters} reached (~80% budget). Stop starting new actions unless one final step finishes the goal. Report clearly what is done, what failed or was skipped, and what remains.`,
           },
         ];
       }
+
+      const isSmallModel = /flash[-_]?lite|\bgemma\b|llama-3\.2-[13]b|llama-3\.1-8b|qwen.*(?:3b|7b)|phi-[34]|mistral-7b|nano/i.test(
+        this.config.model.id.toLowerCase(),
+      );
 
       const retryOptions: ChatCompletionOptions = {
         signal: this.abortController.signal,
@@ -404,7 +536,7 @@ export class ReActLoopController {
             messages: callTranscript,
             tools: activeTools,
             tool_choice: activeTools ? 'auto' : undefined,
-            temperature: isChatMode ? 0.7 : 0.2,
+            temperature: isChatMode ? 0.7 : isSmallModel ? 0.1 : 0.2,
             max_tokens: isChatMode ? 400 : 2500,
           },
           retryOptions,
@@ -416,9 +548,11 @@ export class ReActLoopController {
         }
 
         const msg = err instanceof Error ? err.message : String(err);
+        const computedTemp = isChatMode ? 0.7 : isSmallModel ? 0.1 : 0.2;
+        const computedMaxTokens = isChatMode ? 400 : 2500;
 
-        if (shouldUseTools && /does not support tools|tools not supported|function.*calling/i.test(msg)) {
-          this.config.model.supportsTools = false;
+        if (shouldUseTools && /(?:does not support tools|tools (?:are )?not supported|unsupported.*(?:tool|function))/i.test(msg)) {
+          this.toolsDisabledForRun = true;
           response = await chatCompletion(
             this.config.providerConfig,
             {
@@ -426,8 +560,8 @@ export class ReActLoopController {
               messages: callTranscript,
               tools: undefined,
               tool_choice: undefined,
-              temperature: 0.2,
-              max_tokens: 2500,
+              temperature: computedTemp,
+              max_tokens: computedMaxTokens,
             },
             retryOptions,
           );
@@ -480,12 +614,36 @@ export class ReActLoopController {
       const stepCostUsd = calculateTokenCost(promptTokens, completionTokens, pricing);
       await recordUsage(totalTokens, stepCostUsd);
 
-      // Inline Tool Extraction
+      // Inline Tool Extraction (balanced-brace parser so nested JSON arguments do not truncate)
       let toolCalls = assistantMessage.tool_calls;
       if ((!toolCalls || toolCalls.length === 0) && !isChatMode && textContent) {
         const cleanText = textContent.replace(/```(?:json)?\s*([\s\S]*?)\s*```/, '$1');
-        const jsonMatches = cleanText.match(/\{[\s\S]*?\}/g);
-        if (jsonMatches) {
+        const jsonMatches: string[] = [];
+        let depth = 0;
+        let startIdx = -1;
+        let inStr = false;
+        let escaped = false;
+        for (let ci = 0; ci < cleanText.length; ci++) {
+          const ch = cleanText[ci];
+          if (inStr) {
+            if (escaped) escaped = false;
+            else if (ch === '\\') escaped = true;
+            else if (ch === '"') inStr = false;
+            continue;
+          }
+          if (ch === '"') { inStr = true; continue; }
+          if (ch === '{') {
+            if (depth === 0) startIdx = ci;
+            depth++;
+          } else if (ch === '}' && depth > 0) {
+            depth--;
+            if (depth === 0 && startIdx >= 0) {
+              jsonMatches.push(cleanText.slice(startIdx, ci + 1));
+              startIdx = -1;
+            }
+          }
+        }
+        if (jsonMatches.length > 0) {
           for (const rawJson of jsonMatches) {
             try {
               const normalized = rawJson
@@ -596,21 +754,24 @@ export class ReActLoopController {
         this.callbacks.onStatusChange?.('done');
         await deleteCheckpoint(this.taskId);
         const finalAnswer = cleaned || textContent;
-        void recordTaskCompletion(this.taskId, this.instruction, finalAnswer);
+        void recordTaskCompletion(this.taskId, this.instruction, finalAnswer, this.persistenceOpts());
         return finalAnswer;
       }
 
       // Process tool calls
       for (let tcIdx = 0; tcIdx < toolCalls.length; tcIdx++) {
         const tc = toolCalls[tcIdx];
-        let rawArgs = {};
+        let rawArgs: Record<string, unknown> = {};
         try {
-          rawArgs = JSON.parse(tc.function.arguments || '{}');
+          const parsed: unknown = JSON.parse(tc.function.arguments || '{}');
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            rawArgs = parsed as Record<string, unknown>;
+          }
         } catch {
           rawArgs = {};
         }
 
-        const rawCall = { tool: tc.function.name, ...rawArgs };
+        const rawCall = { ...rawArgs, tool: tc.function.name };
         const validation = validateToolCall(rawCall);
 
         this.callbacks.onStep?.(currentStep, textContent, validation.success ? validation.data : undefined);
@@ -621,10 +782,30 @@ export class ReActLoopController {
             rawCall,
             errors: validation.error,
           });
+          const teachingHint = (() => {
+            const name = tc.function.name;
+            if (name === 'click_element' || name === 'type_text') {
+              return ' Example: {"target":"3"} using a numeric ID from read_page (call read_page first if needed).';
+            }
+            if (name === 'navigate_to') {
+              return ' Example: {"url":"https://example.com"} with full https:// scheme.';
+            }
+            if (name === 'fill_form') {
+              return ' Example: {"fields":[{"target":"1","value":"text"}]}. Call read_page first to get field IDs.';
+            }
+            if (name === 'switch_tab') {
+              return ' Call list_tabs first to get a valid numeric tabId or keyword.';
+            }
+            if (name === 'create_watch') {
+              return ' create_watch needs a full url for background monitoring after closing the tab; use watch_page_changes to watch the current tab live.';
+            }
+            return '';
+          })();
+          this.lastActionSummary = `${tc.function.name} -> validation_error`;
           transcript.push(
             formatToolResult(
               tc.id,
-              `VALIDATION_ERROR: Tool call was malformed. Details: ${validation.error}. Please correct and retry.`,
+              `VALIDATION_ERROR: Tool call was malformed. Details: ${validation.error}.${teachingHint}`,
               true,
             ),
           );
@@ -677,8 +858,9 @@ export class ReActLoopController {
               },
               this.callbacks.onHITLRequired
                 ? async (details) => {
-                    this.callbacks.onStatusChange?.('hitl_waiting', details.formattedPrompt);
-                    return this.callbacks.onHITLRequired!(validTool, details.formattedPrompt);
+                    const meta = { requiresDoubleConfirmation: details.requiresDoubleConfirmation };
+                    this.callbacks.onStatusChange?.('hitl_waiting', details.formattedPrompt, meta);
+                    return this.callbacks.onHITLRequired!(validTool, details.formattedPrompt, meta);
                   }
                 : undefined,
             );
@@ -723,8 +905,9 @@ export class ReActLoopController {
                 },
                 this.callbacks.onHITLRequired
                   ? async (details) => {
-                      this.callbacks.onStatusChange?.('hitl_waiting', details.formattedPrompt);
-                      return this.callbacks.onHITLRequired!(validTool, details.formattedPrompt);
+                      const meta = { requiresDoubleConfirmation: details.requiresDoubleConfirmation };
+                      this.callbacks.onStatusChange?.('hitl_waiting', details.formattedPrompt, meta);
+                      return this.callbacks.onHITLRequired!(validTool, details.formattedPrompt, meta);
                     }
                   : undefined,
               );
@@ -742,12 +925,31 @@ export class ReActLoopController {
           }
         }
 
+        let currentTabUrl: string | undefined;
+        try {
+          const curId = this.resolvedTabId ?? this.config.pinnedTabId;
+          if (curId !== undefined) {
+            const curTab = await chrome.tabs.get(curId);
+            currentTabUrl = curTab?.url;
+          }
+        } catch {
+          // Handled by resolveTabId when tool runs
+        }
+
         const intentCheck = await validateAction(
           validTool.tool,
           targetStr,
           this.scopeDomains,
           this.taskId,
-          { allowApprovedSensitive: sensitiveWriteApproved },
+          {
+            allowApprovedSensitive: sensitiveWriteApproved,
+            submitAfter: Boolean((validTool as { submitAfter?: boolean }).submitAfter),
+            submitWithEnter: Boolean((validTool as { submitWithEnter?: boolean }).submitWithEnter),
+            submitTarget: (validTool as { submitTarget?: string }).submitTarget,
+            key: (validTool as { key?: string }).key,
+            isAutonomous: this.config.isAutonomous,
+            currentUrl: currentTabUrl,
+          },
         );
 
         if (intentCheck.riskLevel === 'block') {
@@ -830,6 +1032,9 @@ export class ReActLoopController {
             setResolvedTabId: (id: number) => {
               this.resolvedTabId = id;
             },
+            clearResolvedTabId: (id: number) => {
+              this.clearResolvedTabId(id);
+            },
             setFailedDomAttempts: (count: number) => {
               this.failedDomAttempts = count;
             },
@@ -839,7 +1044,7 @@ export class ReActLoopController {
 
           toolResultStr = await this.toolDispatcher.execute(validTool, ctx);
           this.failedDomAttempts = 0;
-          actionLog.push({ action: { tool: validTool.tool, type: validTool.tool, ...rawArgs }, timestamp: Date.now() });
+          actionLog.push({ action: { ...validTool, type: validTool.tool } as unknown as AgentAction, timestamp: Date.now() });
           this.callbacks.onStep?.(currentStep, textContent, validTool, toolResultStr);
 
           if (isBrowserAction && this.config.triadMode && preActionHookResult.snapshotBefore) {
@@ -869,7 +1074,7 @@ export class ReActLoopController {
               tool: validTool.tool,
               targetUrl: (validTool as { url?: string }).url ?? undefined,
               content: toolResultStr,
-            });
+            }, this.persistenceOpts());
           }
         } catch (err: unknown) {
           this.failedDomAttempts++;
@@ -922,26 +1127,45 @@ export class ReActLoopController {
         if (this.recentActionSignatures.length > 10) {
           this.recentActionSignatures.shift();
         }
+        const shortOutcome = toolResultStr.startsWith('[ERR]') || toolResultStr.startsWith('TOOL_ERROR') || toolResultStr.startsWith('[Execution Error]')
+          ? 'error'
+          : /unchanged|no change|not found/i.test(toolResultStr.slice(0, 200))
+            ? 'unchanged'
+            : 'ok';
+        this.lastActionSummary = `${toolName} -> ${shortOutcome}`;
 
-        // Hard loop breaker: abort runaway agent loops after 4 consecutive identical actions (REL-03)
+        // Detect identical consecutive repeats AND A-B-A-B alternating cycles
+        const len = this.recentActionSignatures.length;
+        const isRepeat2 = len >= 2 && this.recentActionSignatures[len - 1] === this.recentActionSignatures[len - 2];
+        const isCycleAB = len >= 4
+          && this.recentActionSignatures[len - 1] === this.recentActionSignatures[len - 3]
+          && this.recentActionSignatures[len - 2] === this.recentActionSignatures[len - 4]
+          && this.recentActionSignatures[len - 1] !== this.recentActionSignatures[len - 2];
+
+        if (isRepeat2 && shortOutcome !== 'ok') {
+          this.blockedLoopRepeats++;
+        } else if (shortOutcome === 'ok' && !isRepeat2 && !isCycleAB) {
+          this.blockedLoopRepeats = 0;
+        }
+
+        // Hard loop breaker: abort runaway agent loops after 4 consecutive identical actions (REL-03) or repeated blocked loops
         const recent4 = this.recentActionSignatures.slice(-4);
-        if (recent4.length >= 4 && recent4.every((s) => s === actionSig)) {
-          const stallMsg = `Agent halted by Hard Loop Breaker: Tool "${toolName}" was called with identical arguments 4 consecutive times without making progress. Stalled action: ${actionSig}`;
+        if ((recent4.length >= 4 && recent4.every((s) => s === actionSig)) || this.blockedLoopRepeats >= 3) {
+          const stallMsg = `Agent halted by Hard Loop Breaker: Tool "${toolName}" stalled repeatedly without making progress. Stalled action: ${actionSig}`;
           this.callbacks.onStatusChange?.('error', stallMsg);
           await appendSecurityEvent({
             type: 'action_blocked',
             action: actionSig,
-            reason: `Hard loop breaker triggered on 4 consecutive repeats of ${actionSig}`,
+            reason: `Hard loop breaker triggered on repeated ${actionSig}`,
           });
           await deleteCheckpoint(this.taskId);
-          return `Agent halted: Loop detected. Called "${toolName}" with identical arguments 4 consecutive times without making progress (${actionSig}). Please try modifying your instructions or specifying alternative selectors.`;
+          return `Agent halted: Loop detected. Called "${toolName}" repeatedly without making progress (${actionSig}). Please try modifying your instructions or specifying alternative selectors.`;
         }
 
-        const recentConsecutive = this.recentActionSignatures.slice(-3);
-        if (recentConsecutive.length >= 3 && recentConsecutive.every((s) => s === actionSig)) {
+        if ((isRepeat2 && shortOutcome !== 'ok') || isCycleAB) {
           transcript.push({
             role: 'user',
-            content: `[SYSTEM ADVISORY: Action loop detected. You have called "${actionSig}" 3 times consecutively with no state progression. Please try an alternative approach, a different element or tool, or synthesize and present your final answer now.]`,
+            content: `[SYSTEM ADVISORY: Action loop detected (${isCycleAB ? 'alternating A-B cycle' : `"${toolName}" failed/unchanged twice`}). Do not repeat it unchanged. Try scrolling, dismissing overlays, act_on_element, screenshot coordinates, or stop and tell the user what blocked you.]`,
           });
         }
 
@@ -992,17 +1216,17 @@ export class ReActLoopController {
           this.config.providerConfig,
           this.config.quarantineModelId ?? this.config.model.id,
         );
-        void recordTaskCompletion(this.taskId, this.instruction, synthesized);
+        void recordTaskCompletion(this.taskId, this.instruction, synthesized, this.persistenceOpts());
         return synthesized;
       } catch {
         const fallback = `I've finished researching "${this.instruction}". Check the browser tabs for details.`;
-        void recordTaskCompletion(this.taskId, this.instruction, fallback);
+        void recordTaskCompletion(this.taskId, this.instruction, fallback, this.persistenceOpts());
         return fallback;
       }
     }
 
     const noData = 'Research task completed. No additional data found.';
-    void recordTaskCompletion(this.taskId, this.instruction, noData);
+    void recordTaskCompletion(this.taskId, this.instruction, noData, this.persistenceOpts());
     return noData;
   }
 }

@@ -1,6 +1,6 @@
 import { type StoredTask } from '../storage/tasks';
-import { isTabIncognito } from '../security/incognito';
-import { redactSensitiveText } from '../security/redact';
+import { shouldSkipPersistence, type PersistenceContext } from '../security/incognito';
+import { redactSensitiveText, redactUrl } from '../security/redact';
 
 /**
  * Session Store — Two-Tier On-Demand Session Recall
@@ -29,6 +29,17 @@ export interface SessionTurn {
 // In-memory fallback for environments where chrome.storage.session is missing
 const memoryFallback = new Map<string, SessionTurn[]>();
 
+// Serialize all RMW/clear operations to prevent lost updates under concurrent fire-and-forget writes
+let sessionWriteChain: Promise<void> = Promise.resolve();
+function withSessionLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = sessionWriteChain.then(fn, fn);
+  sessionWriteChain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
 function storageKey(taskId: string): string {
   return taskId === 'global' ? GLOBAL_SESSION_KEY : `${STORAGE_KEY_PREFIX}${taskId}`;
 }
@@ -41,9 +52,9 @@ function hasSessionStorage(): boolean {
   );
 }
 
-export async function readTurns(taskId: string): Promise<SessionTurn[]> {
+export async function readTurns(taskId: string, opts?: PersistenceContext): Promise<SessionTurn[]> {
   const key = storageKey(taskId);
-  if (await isTabIncognito()) {
+  if (await shouldSkipPersistence(opts)) {
     if (taskId === 'global') return [];
     return memoryFallback.get(key) ?? [];
   }
@@ -58,9 +69,9 @@ export async function readTurns(taskId: string): Promise<SessionTurn[]> {
   }
 }
 
-async function saveTurns(taskId: string, turns: SessionTurn[]): Promise<void> {
+async function saveTurns(taskId: string, turns: SessionTurn[], opts?: PersistenceContext): Promise<void> {
   const key = storageKey(taskId);
-  if (!hasSessionStorage()) {
+  if ((await shouldSkipPersistence(opts)) || !hasSessionStorage()) {
     memoryFallback.set(key, turns);
     return;
   }
@@ -78,6 +89,7 @@ async function saveTurns(taskId: string, turns: SessionTurn[]): Promise<void> {
 export async function writeTurn(
   taskId: string,
   turn: Omit<SessionTurn, 'timestamp'>,
+  opts?: PersistenceContext,
 ): Promise<void> {
   const sanitizedContent = turn.content
     .replace(/\[IMAGE_DATA:[^\]]{0,2000}\]/g, '[image captured]')
@@ -85,48 +97,56 @@ export async function writeTurn(
 
   const newTurn: SessionTurn = {
     ...turn,
+    targetUrl: turn.targetUrl ? redactUrl(redactSensitiveText(turn.targetUrl)) : undefined,
+    taskInstruction: turn.taskInstruction ? redactSensitiveText(turn.taskInstruction) : undefined,
     content: redactSensitiveText(sanitizedContent),
     timestamp: Date.now(),
     taskId,
   };
 
-  if (await isTabIncognito()) {
-    const taskTurns = memoryFallback.get(storageKey(taskId)) ?? [];
+  return withSessionLock(async () => {
+    if (await shouldSkipPersistence(opts)) {
+      const taskTurns = [...(memoryFallback.get(storageKey(taskId)) ?? [])];
+      if (taskTurns.length >= MAX_TURNS_PER_TASK) {
+        taskTurns.splice(0, taskTurns.length - MAX_TURNS_PER_TASK + 1);
+      }
+      taskTurns.push(newTurn);
+      memoryFallback.set(storageKey(taskId), taskTurns);
+      return;
+    }
+
+    // 1. Save to per-task store
+    const taskTurns = [...(await readTurns(taskId, opts))];
     if (taskTurns.length >= MAX_TURNS_PER_TASK) {
       taskTurns.splice(0, taskTurns.length - MAX_TURNS_PER_TASK + 1);
     }
     taskTurns.push(newTurn);
-    memoryFallback.set(storageKey(taskId), taskTurns);
-    return;
-  }
+    await saveTurns(taskId, taskTurns, opts);
 
-  // 1. Save to per-task store
-  const taskTurns = await readTurns(taskId);
-  if (taskTurns.length >= MAX_TURNS_PER_TASK) {
-    taskTurns.splice(0, taskTurns.length - MAX_TURNS_PER_TASK + 1);
-  }
-  taskTurns.push(newTurn);
-  await saveTurns(taskId, taskTurns);
-
-  // 2. Save to global session log
-  const globalTurns = await readTurns('global');
-  if (globalTurns.length >= MAX_GLOBAL_TURNS) {
-    globalTurns.splice(0, globalTurns.length - MAX_GLOBAL_TURNS + 1);
-  }
-  globalTurns.push(newTurn);
-  await saveTurns('global', globalTurns);
+    // 2. Save to global session log
+    const globalTurns = [...(await readTurns('global', opts))];
+    if (globalTurns.length >= MAX_GLOBAL_TURNS) {
+      globalTurns.splice(0, globalTurns.length - MAX_GLOBAL_TURNS + 1);
+    }
+    globalTurns.push(newTurn);
+    await saveTurns('global', globalTurns, opts);
+  });
 }
 
 /**
  * Record when a task starts so cross-task recall knows what user instructions were asked.
  */
-export async function recordTaskStart(taskId: string, instruction: string): Promise<void> {
+export async function recordTaskStart(
+  taskId: string,
+  instruction: string,
+  opts?: PersistenceContext,
+): Promise<void> {
   await writeTurn(taskId, {
     step: 0,
     tool: 'user_prompt',
     content: instruction,
     taskInstruction: instruction,
-  });
+  }, opts);
 }
 
 /**
@@ -136,13 +156,14 @@ export async function recordTaskCompletion(
   taskId: string,
   instruction: string,
   finalResult: string,
+  opts?: PersistenceContext,
 ): Promise<void> {
   await writeTurn(taskId, {
     step: 999,
     tool: 'agent_response',
     content: finalResult.slice(0, 1500),
     taskInstruction: instruction,
-  });
+  }, opts);
 }
 
 /**
@@ -152,10 +173,11 @@ export async function queryTurns(
   taskId: string,
   query: string,
   limit = 5,
+  opts?: PersistenceContext,
 ): Promise<SessionTurn[]> {
   // Combine current task turns and global session turns
-  const currentTaskTurns = await readTurns(taskId);
-  const globalTurns = await readTurns('global');
+  const currentTaskTurns = await readTurns(taskId, opts);
+  const globalTurns = await readTurns('global', opts);
 
   // De-duplicate turns by timestamp + tool + step
   const seen = new Set<string>();
@@ -203,9 +225,9 @@ export async function queryTurns(
 /**
  * Return the last `n` turns across the session (most recent first).
  */
-export async function getRecentTurns(taskId: string, n: number): Promise<SessionTurn[]> {
-  const currentTaskTurns = await readTurns(taskId);
-  const globalTurns = await readTurns('global');
+export async function getRecentTurns(taskId: string, n: number, opts?: PersistenceContext): Promise<SessionTurn[]> {
+  const currentTaskTurns = await readTurns(taskId, opts);
+  const globalTurns = await readTurns('global', opts);
 
   // Combine and deduplicate
   const seen = new Set<string>();
@@ -228,24 +250,28 @@ export async function getTurnCount(taskId: string): Promise<number> {
 }
 
 export async function clearSession(taskId: string): Promise<void> {
-  const key = storageKey(taskId);
-  memoryFallback.delete(key);
-  if (!hasSessionStorage()) return;
-  try {
-    await chrome.storage.session.remove(key);
-  } catch { /* ignore */ }
+  return withSessionLock(async () => {
+    const key = storageKey(taskId);
+    memoryFallback.delete(key);
+    if (!hasSessionStorage()) return;
+    try {
+      await chrome.storage.session.remove(key);
+    } catch { /* ignore */ }
+  });
 }
 
 export async function clearAllSessions(): Promise<void> {
-  memoryFallback.clear();
-  if (!hasSessionStorage()) return;
-  try {
-    const all = await chrome.storage.session.get(null);
-    const keysToRemove = Object.keys(all).filter((k) => k.startsWith(STORAGE_KEY_PREFIX));
-    if (keysToRemove.length > 0) {
-      await chrome.storage.session.remove(keysToRemove);
-    }
-  } catch { /* ignore */ }
+  return withSessionLock(async () => {
+    memoryFallback.clear();
+    if (!hasSessionStorage()) return;
+    try {
+      const all = await chrome.storage.session.get(null);
+      const keysToRemove = Object.keys(all).filter((k) => k.startsWith(STORAGE_KEY_PREFIX));
+      if (keysToRemove.length > 0) {
+        await chrome.storage.session.remove(keysToRemove);
+      }
+    } catch { /* ignore */ }
+  });
 }
 
 /**

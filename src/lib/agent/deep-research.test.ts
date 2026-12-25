@@ -148,10 +148,12 @@ describe('TimedDeepResearchSession', () => {
 
       // Mock global fetch returning SPA empty container
       const originalFetch = global.fetch;
-      global.fetch = vi.fn().mockResolvedValue({
-        headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }),
-        text: async () => '<html><body><div id="root"></div><script src="app.js"></script><noscript>You need to enable JavaScript to run this app.</noscript></body></html>',
-      } as unknown as Response);
+      global.fetch = vi.fn().mockResolvedValue(
+        new Response(
+          '<html><body><div id="root"></div><script src="app.js"></script><noscript>You need to enable JavaScript to run this app.</noscript></body></html>',
+          { headers: { 'content-type': 'text/html; charset=utf-8' } },
+        ),
+      );
 
       try {
         const text = await session.fetchPageText('https://spa-example.com', 'Detailed snippet about AI Benchmark results from search engine');
@@ -171,16 +173,80 @@ describe('TimedDeepResearchSession', () => {
       });
 
       const originalFetch = global.fetch;
-      global.fetch = vi.fn().mockResolvedValue({
-        headers: new Headers({ 'content-type': 'application/pdf' }),
-        text: async () => '%PDF-1.4 binary content',
-      } as unknown as Response);
+      global.fetch = vi.fn().mockResolvedValue(
+        new Response('%PDF-1.4 binary content', {
+          headers: { 'content-type': 'application/pdf' },
+        }),
+      );
 
       try {
         const text = await session.fetchPageText('https://example.com/paper.pdf', 'Search snippet for whitepaper');
         expect(text).toBe('Search snippet for whitepaper');
       } finally {
         global.fetch = originalFetch;
+      }
+    });
+
+    it('blocks SSRF URLs (non-http, loopback, link-local, IPv6, IPv4-mapped, and unsafe redirects) (H-04)', async () => {
+      const session = new TimedDeepResearchSession({
+        topic: 'SSRF Test',
+        durationMinutes: 1,
+        providerConfig: { id: 'mock', label: 'Mock', baseUrl: 'https://mock.api', apiKey: 'mock' },
+        model: { id: 'mock', contextLength: 32000, supportsTools: true, supportsVision: false, isAgentTuned: true, providerLabel: 'Mock' },
+      });
+
+      const originalFetch = global.fetch;
+      const fetchSpy = vi.fn().mockResolvedValue(
+        new Response('', {
+          status: 302,
+          headers: { location: 'http://169.254.169.254/latest/meta-data/' },
+        }),
+      );
+      global.fetch = fetchSpy;
+
+      try {
+        for (const badUrl of [
+          'file:///etc/passwd',
+          'http://127.0.0.1/admin',
+          'http://localhost:8080/secret',
+          'http://[::1]/secret',
+          'http://[::ffff:169.254.169.254]/meta',
+        ]) {
+          const out = await session.fetchPageText(badUrl, 'fallback');
+          expect(out).toBe('fallback');
+        }
+        // None of the directly blocked URLs should even invoke fetch
+        expect(fetchSpy).not.toHaveBeenCalled();
+
+        // Public URL redirecting to metadata IP must be blocked
+        const redirOut = await session.fetchPageText('https://public.example/go', 'fallback');
+        expect(redirOut).toBe('fallback');
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        global.fetch = originalFetch;
+      }
+    });
+
+    it('strips comments, </script >, iframes, and unclosed tags linearly without DOMParser (M-04)', () => {
+      const origDomParser = (globalThis as any).DOMParser;
+      (globalThis as any).DOMParser = undefined;
+      try {
+        const html = 'Hello<!-- SECRET_INJECTION --><script>evil()</script ><iframe>bad</iframe>World &#x1F600; &#0;';
+        const clean = cleanHtmlToText(html);
+        expect(clean).not.toContain('SECRET_INJECTION');
+        expect(clean).not.toContain('evil');
+        expect(clean).not.toContain('bad');
+        expect(clean).toContain('Hello');
+        expect(clean).toContain('World');
+        expect(clean).toContain('😀');
+        expect(clean).not.toContain('\0');
+
+        const manyUnclosed = '<script>'.repeat(3000) + 'Safe tail text';
+        const t0 = performance.now();
+        cleanHtmlToText(manyUnclosed);
+        expect(performance.now() - t0).toBeLessThan(100);
+      } finally {
+        (globalThis as any).DOMParser = origDomParser;
       }
     });
   });
